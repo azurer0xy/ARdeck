@@ -40,18 +40,14 @@ final class MadeiraBridgeRuntimeHost: RuntimeHosting, @unchecked Sendable {
     func launch(appID: Int, profile: GameLaunchProfile) async throws {
         // Standalone shell: enter a mock running state so overlay & session state machine can be exercised.
         // TODO(M0): replace with Madeira Dock / LibraryEntry launch and swap the root Metal view.
-        lock.lock()
-        activeAppID = appID
-        lock.unlock()
+        lock.withLock { activeAppID = appID }
     }
 
     func requestGracefulExit(timeoutSeconds: Double) async -> (cleanly: Bool, changedPaths: [String]) {
         // TODO(M0): request WM_CLOSE to the Wine game window, wait up to timeoutSeconds,
         // then diff the game prefix save paths. Return changedPaths (relative to prefix roots)
         // so SessionMachine can enqueue & upload them before relaunching.
-        lock.lock()
-        activeAppID = nil
-        lock.unlock()
+        lock.withLock { activeAppID = nil }
         try? await Task.sleep(nanoseconds: 300_000_000)
         return (true, [])
     }

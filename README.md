@@ -2,7 +2,7 @@
 
 一个运行在 iOS 上的 **Steam Deck 式掌机模式（Game Mode）前端与运行框架**。
 路线 A：**自研 SwiftUI Deck Shell + Madeira 运行时/Steam 协议模块（适配层隔离）+ Playport 能力参考**。
-支持 **手柄与触屏双操作方式**，设计目标为启动后直接进入掌机主界面，像掌上主机一样选游戏、下载、游玩、保存退出并同步 Steam 云存档。
+适配 **iOS 26 / iOS 27**，支持 **手柄与触屏双操作方式**，设计目标为启动后直接进入掌机主界面，像掌上主机一样选游戏、下载、游玩、保存退出并同步 Steam 云存档。
 
 > 当前状态：**独立可编译的框架与交互原型（M0 前置框架）**。核心逻辑已包含单元测试（`ARdeckCore`），SwiftUI Shell 可在模拟器/自签真机上直接运行演示模式（内置 Mock 数据与虚拟手柄）；接入 Madeira 运行时与 Steam 模块的接口和挂载点已定义好（`docs/INTEGRATION.md`）。
 
@@ -35,7 +35,7 @@ docs/                         架构说明、Madeira 集成映射表、操作与
 
 ## 本地构建
 
-要求：macOS + Xcode 16+/26 SDK（部署目标 iOS 18.0），可选安装 XcodeGen：
+要求：macOS + Xcode 26 SDK（部署目标 iOS 26.0，适配 iOS 26 与 iOS 27），可选安装 XcodeGen：
 
 ```bash
 # 1. 运行核心单元测试（不需要 XcodeGen，macOS 上即可）

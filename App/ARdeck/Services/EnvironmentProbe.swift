@@ -3,6 +3,7 @@
 // SecTask entitlement lookup pattern adapted from Madeira (EntitlementChecker.swift),
 // GPL-3.0-or-later with Madeira Converter Exception (see LICENSE-EXCEPTION.md).
 import Foundation
+import ARdeckCore
 import UIKit
 import Darwin
 

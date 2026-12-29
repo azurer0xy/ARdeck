@@ -6,6 +6,10 @@
 - 构建时用 `CODE_SIGNING_ALLOWED=NO` 编译，再对 `.app` 做了 **ad-hoc（`codesign -s -`）签名**，并写入 JIT / Increased Memory Limit / Extended Virtual Addressing 的 entitlements。
 - 安装时请用 **AltStore Classic / SideStore / AltStore Impactor / Xcode** 等侧载工具，用你的 Apple ID **重签后安装**（SideStore/AltStore 会自动替换证书签名）。
 
+## 系统适配
+
+- 部署目标 iOS 26.0，适配 **iOS 26 与 iOS 27** 两个大版本（使用 Xcode 26 / iOS 26 SDK 编译）。
+
 ## 当前版本包含
 
 - Deck 式 Game Mode 横屏界面：Home、Library（兼容徽章/筛选/搜索/焦点自动滚动）、游戏详情页（每游戏图形后端与 FPS 上限切换）、Downloads、Settings。
