@@ -62,14 +62,22 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 24)
 
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 18)], spacing: 20) {
-                    ForEach(filtered) { game in
-                        GameCardView(game: game, container: "library-grid")
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 18)], spacing: 20) {
+                        ForEach(filtered) { game in
+                            GameCardView(game: game, container: "library-grid")
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 10)
+                }
+                .onChange(of: model.focusEngine.currentID) { _, newID in
+                    guard model.isRingVisible, let newID, newID.hasPrefix("game:") else { return }
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(newID, anchor: .center)
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 10)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .ardeckLibraryFilter)) { note in

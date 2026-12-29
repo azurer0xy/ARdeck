@@ -86,5 +86,6 @@ struct GameCardView: View {
         .buttonStyle(.plain)
         .focusRing(model.isFocused(id), scale: 1.06)
         .focusTarget(id: id, container: container)
+        .id(id)
     }
 }

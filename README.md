@@ -26,9 +26,16 @@ project.yml                   XcodeGen 工程描述（生成 ARdeck.xcodeproj）
 docs/                         架构说明、Madeira 集成映射表、操作与键位规范
 ```
 
+## 下载 IPA（自签安装）
+
+发布页：**https://github.com/azurer0xy/ARdeck/releases** （最新版：`v0.1.0` 附带 `ARdeck-v0.1.0.ipa`）
+
+- 该 IPA 为真机 arm64 构建并做了 ad-hoc 签名，请用 SideStore / AltStore Classic / AltStore Impactor 使用你自己的 Apple ID **重签安装**（不要直接点开安装描述文件）。
+- 当前 IPA 是 ARdeck 掌机前端 Shell（含演示库与游戏内虚拟手柄演示）；如需在手机上直接对照运行 Wine 游戏，可同时安装上游官方运行时包：https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31.ipa
+
 ## 本地构建
 
-要求：macOS + Xcode 16+/26 SDK（部署目标 iOS 26.0，与 Madeira 一致），可选安装 XcodeGen：
+要求：macOS + Xcode 16+/26 SDK（部署目标 iOS 18.0），可选安装 XcodeGen：
 
 ```bash
 # 1. 运行核心单元测试（不需要 XcodeGen，macOS 上即可）

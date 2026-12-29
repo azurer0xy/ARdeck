@@ -1,0 +1,99 @@
+name: Build & Release IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (e.g. v0.1.0)
+        required: true
+        default: v0.1.0
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ipa-release
+  cancel-in-progress: false
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show macOS and Xcode toolchain
+        run: |
+          sw_vers
+          ls -d /Applications/Xcode* || true
+          if [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build device iOS app (arm64, CODE_SIGNING_ALLOWED=NO)
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies -project ARdeck.xcodeproj -scheme ARdeck
+          xcodebuild \
+            -project ARdeck.xcodeproj \
+            -scheme ARdeck \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/ARdeckBuild" \
+            build
+
+      - name: Package and ad-hoc sign IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/ARdeckBuild/ARdeck.app"
+          test -d "$APP_PATH"
+          file "$APP_PATH/ARdeck"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          find build/ipa/Payload/ARdeck.app/Frameworks -type f \( -name "*.dylib" -o -name "*.framework" \) 2>/dev/null | while read -r item; do
+            codesign --force --sign - "$item" || true
+          done
+          if [ -d build/ipa/Payload/ARdeck.app/Frameworks ]; then
+            for fw in build/ipa/Payload/ARdeck.app/Frameworks/*.framework; do
+              if [ -d "$fw" ]; then codesign --force --sign - "$fw"; fi
+            done
+          fi
+          codesign --force --sign - --entitlements App/ARdeck/ARdeck.entitlements build/ipa/Payload/ARdeck.app
+          codesign -dv --entitlements :- build/ipa/Payload/ARdeck.app
+          cd build/ipa
+          zip -qry ARdeck.ipa Payload
+          unzip -tq ARdeck.ipa
+          cp ARdeck.ipa "$GITHUB_WORKSPACE/ARdeck.ipa"
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARdeck-ipa
+          path: ARdeck.ipa
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Publish GitHub Release and attach IPA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          mv ARdeck.ipa "ARdeck-${RELEASE_TAG}.ipa"
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "ARdeck ${RELEASE_TAG}" --notes-file docs/RELEASE_NOTES.md --target "$GITHUB_SHA"
+          gh release upload "$RELEASE_TAG" "ARdeck-${RELEASE_TAG}.ipa" --clobber
+          gh release view "$RELEASE_TAG" --json tagName,assets

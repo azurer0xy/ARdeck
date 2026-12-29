@@ -21,6 +21,7 @@ final class ShellAppDelegate: NSObject, UIApplicationDelegate {
 }
 
 @main
+@MainActor
 struct ARdeckApp: App {
     @UIApplicationDelegateAdaptor(ShellAppDelegate.self) private var appDelegate
     @StateObject private var model = DeckShellModel()
