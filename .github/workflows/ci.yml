@@ -21,6 +21,10 @@ jobs:
 
   ios-simulator-build:
     name: iOS Simulator build (Xcode 26)
+    # macOS runners are scarce on this account and contend with the tag-triggered
+    # IPA release build. Push CI stays on the fast Linux test job; run the
+    # simulator build on demand from the Actions tab (Run workflow).
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 40
     steps:
