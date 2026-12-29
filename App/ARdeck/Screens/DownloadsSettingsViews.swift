@@ -6,7 +6,7 @@ import ARdeckCore
 struct DownloadsView: View {
     @EnvironmentObject var model: DeckShellModel
 
-    private var downloads: [GameItem] { model.games.filter(\.isDownloading) }
+    private var entries: [DownloadEntry] { model.downloads.entries }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -14,7 +14,7 @@ struct DownloadsView: View {
                 .font(.title3.bold())
                 .foregroundStyle(.white)
                 .padding(.horizontal, 24)
-            if downloads.isEmpty {
+            if entries.isEmpty {
                 ContentUnavailableView {
                     Label("没有进行中的下载", systemImage: "arrow.down.circle")
                 } description: {
@@ -34,27 +34,8 @@ struct DownloadsView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
-                        ForEach(downloads) { game in
-                            let id = "game:\(game.appID)"
-                            Button {
-                                model.noteTouch()
-                                model.openGame(game)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(game.title).font(.headline).foregroundStyle(.white)
-                                    ProgressView(value: game.downloadProgress)
-                                        .tint(ShellTheme.accent)
-                                    Text("\(Int(game.downloadProgress * 100))%")
-                                        .font(.caption)
-                                        .foregroundStyle(ShellTheme.textSecondary)
-                                }
-                                .padding(14)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(ShellTheme.navy))
-                            }
-                            .buttonStyle(.plain)
-                            .focusRing(model.isFocused(id))
-                            .focusTarget(id: id, container: "downloads-list")
+                        ForEach(entries) { entry in
+                            downloadRow(entry)
                         }
                     }
                     .padding(.horizontal, 24)
@@ -62,6 +43,112 @@ struct DownloadsView: View {
             }
         }
         .padding(.top, 16)
+    }
+
+    @ViewBuilder
+    private func downloadRow(_ entry: DownloadEntry) -> some View {
+        let rowID = "game:\(entry.appID)"
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                model.noteTouch()
+                if let game = model.game(for: entry.appID) { model.openGame(game) }
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(entry.title).font(.headline).foregroundStyle(.white)
+                        Spacer()
+                        Text(entry.phase.label)
+                            .font(.caption.bold())
+                            .foregroundStyle(phaseColor(entry.phase))
+                    }
+                    if entry.totalBytes > 0 {
+                        ProgressView(value: entry.progress)
+                            .tint(phaseColor(entry.phase))
+                    }
+                    HStack {
+                        if let summary = entry.bytesSummary {
+                            Text(summary)
+                        } else {
+                            Text(phaseDetail(entry.phase))
+                        }
+                        Spacer()
+                        if entry.totalBytes > 0 {
+                            Text("\(Int(entry.progress * 100))%")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(ShellTheme.textSecondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).fill(ShellTheme.navy))
+            }
+            .buttonStyle(.plain)
+            .focusRing(model.isFocused(rowID))
+            .focusTarget(id: rowID, container: "downloads-list")
+
+            if entry.phase == .waitingForRuntime || isFailed(entry.phase) {
+                HStack(spacing: 10) {
+                    let retryID = "action:retryDownload:\(entry.appID)"
+                    Button {
+                        model.noteTouch()
+                        model.retryDownload(appID: entry.appID)
+                    } label: {
+                        Text("重试")
+                            .font(.caption.bold())
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(ShellTheme.accent))
+                    }
+                    .buttonStyle(.plain)
+                    .focusRing(model.isFocused(retryID))
+                    .focusTarget(id: retryID, container: "downloads-list")
+
+                    let cancelID = "action:cancelDownload:\(entry.appID)"
+                    Button {
+                        model.noteTouch()
+                        model.cancelDownload(appID: entry.appID)
+                    } label: {
+                        Text("移除")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .focusRing(model.isFocused(cancelID))
+                    .focusTarget(id: cancelID, container: "downloads-list")
+                }
+            }
+        }
+    }
+
+    private func phaseColor(_ phase: DownloadPhase) -> Color {
+        switch phase {
+        case .completed: ShellTheme.green
+        case .failed: ShellTheme.amber
+        case .waitingForRuntime, .paused: ShellTheme.textSecondary
+        default: ShellTheme.accent
+        }
+    }
+
+    private func phaseDetail(_ phase: DownloadPhase) -> String {
+        switch phase {
+        case .queued: "即将开始下载 depot 内容"
+        case .downloading: "正在从 Steam CDN 拉取游戏文件…"
+        case .installing: "正在安装到 Wine 前缀…"
+        case .paused: "下载已暂停"
+        case .waitingForRuntime: "需要集成 Madeira 运行时的 Steam 下载引擎（CM 会话）"
+        case .completed: "已安装，可开始游戏"
+        case .failed(let reason): reason
+        }
+    }
+
+    private func isFailed(_ phase: DownloadPhase) -> Bool {
+        if case .failed = phase { return true }
+        return false
     }
 }
 
@@ -71,8 +158,49 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                settingsSection("账号与云存档") {
-                    settingsRow("登录方式：密码 + Steam Guard（由 Madeira SwiftSteam 提供）")
+                settingsSection("Steam 账号与云存档") {
+                    settingsRow(steamStatusText)
+                    if model.isSignedIn {
+                        let syncID = "action:steamSync"
+                        Button {
+                            model.noteTouch()
+                            model.runAction("steamSync")
+                        } label: {
+                            Text(model.isSigningIn ? "正在同步 Steam 库存…" : "重新同步 Steam 库存")
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(model.isSigningIn)
+                        .focusRing(model.isFocused(syncID))
+                        .focusTarget(id: syncID, container: "settings-list")
+
+                        let signOutID = "action:steamSignOut"
+                        Button {
+                            model.noteTouch()
+                            model.runAction("steamSignOut")
+                        } label: {
+                            Text("退出 Steam 账号")
+                                .font(.subheadline.bold())
+                                .foregroundStyle(ShellTheme.amber)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
+                        }
+                        .buttonStyle(.plain)
+                        .focusRing(model.isFocused(signOutID))
+                        .focusTarget(id: signOutID, container: "settings-list")
+                    } else {
+                        settingsRow("尚未登录 Steam。前往下方「维护 → 重新运行开机自检」进入登录页，填写 SteamID64 与 Web API Key 即可同步库存。")
+                    }
+                    if let error = model.steamError {
+                        settingsRow("Steam 错误：\(error)")
+                    }
                     settingsRow("退出游戏时自动上传云存档；未上传成功的变更保存在待同步队列，下次启动自动续传。")
                 }
                 settingsSection("控制器与输入") {
@@ -112,7 +240,7 @@ struct SettingsView: View {
                         model.noteTouch()
                         model.runAction("resetOnboarding")
                     } label: {
-                        Text("重新运行开机自检（JIT / 内存权限）")
+                        Text("重新运行开机自检（JIT / 内存权限 / Steam 登录）")
                             .font(.subheadline.bold())
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,6 +259,14 @@ struct SettingsView: View {
             }
             .padding(24)
         }
+    }
+
+    private var steamStatusText: String {
+        if model.isSignedIn {
+            let name = model.accountName ?? "Steam 账号"
+            return "已登录：\(name) · 库存 \(model.games.count) 款游戏"
+        }
+        return "未登录 Steam（演示模式）"
     }
 
     private func settingsSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

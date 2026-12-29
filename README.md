@@ -1,15 +1,16 @@
 # ARdeck
 
-一个运行在 iOS 上的 **Steam Deck 式掌机模式（Game Mode）前端与运行框架**。
+一个运行在 iOS 上的 **Windows / Steam Deck 模拟器**：用 Wine/FEX（DXMT）跑 Windows 游戏，配 Steam Deck 式掌机模式（Game Mode）前端。
 路线 A：**自研 SwiftUI Deck Shell + Madeira 运行时/Steam 协议模块（适配层隔离）+ Playport 能力参考**。
-适配 **iOS 26 / iOS 27**，支持 **手柄与触屏双操作方式**，设计目标为启动后直接进入掌机主界面，像掌上主机一样选游戏、下载、游玩、保存退出并同步 Steam 云存档。
+适配 **iOS 26 / iOS 27**，支持 **手柄与触屏双操作方式**，设计目标为启动后直接进入掌机主界面：**登录 Steam 账户 → 同步库存 → 下载安装游戏 → 运行（Wine/FEX）→ 保存退出并同步 Steam 云存档**。
 
-> 当前状态：**独立可编译的框架与交互原型（M0 前置框架）**。`ARdeckCore` 含 30 个单元测试（`swift test` 全绿）；SwiftUI Shell 可用 Xcode 26 SDK 编译并在模拟器/自签真机上运行演示模式（内置 Mock 数据与可交互虚拟手柄）；接入 Madeira 运行时与 Steam 模块的接口和挂载点已定义好（`docs/INTEGRATION.md`），`MadeiraBridge*` 目前仍为空实现。
+> 当前状态：**独立可编译的 Shell + 真实 Steam 账号接入**。`ARdeckCore` 含 49 个单元测试（`swift test` 全绿）；已实现 **Steam Web API 登录与真实库存同步**（`GetPlayerSummaries` + `GetOwnedGames`，本地缓存凭据与库存）、**下载队列状态机**（排队/下载/安装/暂停/失败重试/等待运行时）与 **depot 下载引擎协议 `DepotDownloading`**。Wine/FEX 运行时、Steam 协议登录（密码 + Steam Guard）与 depot 内容下载需合并 Madeira 运行时（`docs/INTEGRATION.md`），独立 Shell 中 `MadeiraBridgeDepotDownloader` 为占位实现（下载任务停在「等待运行时」）。
 
 ## 目标体验
 
-- **开机即掌机模式**：首次进入引导（JIT / Increased Memory Limit 自检 → Steam 登录 → Home），之后直接进入 Home。
-- **界面结构**：Home（最近游玩/全部游戏）、Library（封面网格、筛选、搜索、兼容徽章、云状态角标）、Game 页（开始/安装、每游戏图形配置）、Downloads、Settings，以及左侧 Steam 菜单、右侧 Quick Access（…）、游戏内覆盖层与电源菜单。
+- **开机即掌机模式**：首次进入引导（JIT / Increased Memory Limit 自检 → Steam 登录并同步库存 → Home），之后直接进入 Home。
+- **Steam 账号**：填写 SteamID64 + Steam Web API Key 即可登录，实时拉取账号昵称与库存游戏（封面/时长/最近游玩）；设置页可重新同步或退出登录；凭据仅存本机。
+- **界面结构**：Home（最近游玩/全部游戏）、Library（封面网格、筛选、搜索、兼容徽章、云状态角标）、Game 页（开始/安装、每游戏图形配置）、Downloads（真实下载队列：进度/字节/重试/移除）、Settings，以及左侧 Steam 菜单、右侧 Quick Access（…）、游戏内覆盖层与电源菜单。
 - **手柄**：GameController 框架，支持 Xbox / DualSense / Switch Pro / MFi，热插拔、Xbox/PS 按键提示自适应，2D 空间焦点导航、焦点记忆、LT/RT 翻页、方向键/左摇杆长按连发；游戏内走 XInput，Guide 单击打开 Steam 菜单、双击 Quick Access、长按电源菜单（手柄震动触觉待接入）。
 - **触屏**：所有界面可直接点击、手势滚动、中文输入；游戏内虚拟按键（合并为玩家 1）、可拖动悬浮按钮、游戏内快捷面板。
 - **双输入仲裁**：触摸后隐藏焦点环但点击直接生效；任何手柄输入立即恢复焦点环；覆盖层打开时游戏输入锁定。
@@ -19,8 +20,9 @@
 ```
 Package.swift                 SwiftPM 包（ARdeckCore 跨平台纯 Swift 核心）
 Sources/ARdeckCore/           焦点引擎 FocusEngine、输入仲裁 InputArbitrator、会话状态机 SessionMachine、
-                              云存档计划 CloudPlanner、PendingSyncQueue 持久化、兼容目录解析、端口协议
-Tests/ARdeckCoreTests/        30 个单元测试（swift test 可运行）
+                              云存档计划 CloudPlanner、PendingSyncQueue 持久化、兼容目录解析、端口协议、
+                              Steam Web API 客户端 SteamWebAPI、下载队列 DownloadQueue
+Tests/ARdeckCoreTests/        49 个单元测试（swift test 可运行）
 App/ARdeck/                   SwiftUI iOS 应用（Shell 界面、手柄桥 GameController、环境自检、MadeiraBridge 适配点、AppIcon 资产目录）
 project.yml                   XcodeGen 工程描述（生成 ARdeck.xcodeproj）
 docs/                         架构说明、Madeira 集成映射表、操作与键位规范
@@ -31,7 +33,7 @@ docs/                         架构说明、Madeira 集成映射表、操作与
 发布页：**https://github.com/azurer0xy/ARdeck/releases** （最新版：`v1.0.0` 附带 `ARdeck-v1.0.0.ipa`，单包同时适配 iOS 26 与 iOS 27；若 Release 附件尚未出现，说明 CI 的 macOS runner 仍在排队，可查看 Actions 页的 `Build & Release IPA` 运行状态）
 
 - 该 IPA 为真机 arm64 构建并做了 ad-hoc 签名，请用 SideStore / AltStore Classic / AltStore Impactor 使用你自己的 Apple ID **重签安装**（不要直接点开安装描述文件）。
-- 当前 IPA 是 ARdeck 掌机前端 Shell（含演示库与游戏内虚拟手柄演示）；如需在手机上直接对照运行 Wine 游戏，可同时安装上游官方运行时包：https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31.ipa
+- 当前 IPA 是 ARdeck 掌机前端 Shell + 真实 Steam 登录/库存同步 + 下载队列（未登录时为演示库；游戏内虚拟手柄可演示）；Wine 游戏运行需合并 Madeira 运行时，可同时安装上游官方运行时包对照：https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31.ipa
 
 ## 本地构建
 
@@ -53,7 +55,7 @@ open ARdeck.xcodeproj
 
 ## 下一步接入路线（M0 → P0）
 
-1. 按 `docs/INTEGRATION.md` 把 ARdeck 的 `App/` 合并进 Madeira fork 的工程（或链接其模块），将 `MadeiraBridge*` 替换为真实 `SteamSignIn`、`SteamLibraryFetcher` / `SteamGamesRules`、`SteamCloud*` 与 `LibraryEntry` 启动管线。
+1. 按 `docs/INTEGRATION.md` 把 ARdeck 的 `App/` 合并进 Madeira fork 的工程（或链接其模块），将 `MadeiraBridge*` 替换为真实 `SteamSignIn`（账号密码 + Steam Guard）、`SteamLibraryFetcher` / `SteamGamesRules`、`MadeiraBridgeDepotDownloader`（`SteamInstall` / Steam CM 会话下载 depot）、`SteamCloud*` 与 `LibraryEntry` 启动管线。
 2. 游戏运行时 Metal 视图嵌入到 `RunningGameView` 底层；手柄输入继续走 Madeira `GamepadInput`（250Hz XInput），Shell 仅截获 Guide 等菜单键。
 3. 集成“保存并退出”：向游戏发关闭 → `SessionMachine` 收集变更文件路径 → 上传 Steam Cloud → 重启进程清理 Wine 状态。
 

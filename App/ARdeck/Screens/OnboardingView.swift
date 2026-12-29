@@ -6,8 +6,8 @@ import ARdeckCore
 struct OnboardingView: View {
     @EnvironmentObject var model: DeckShellModel
     @State private var snapshot: EnvironmentSnapshot?
-    @State private var account = ""
-    @State private var steamGuardCode = ""
+    @State private var steamID = ""
+    @State private var apiKey = ""
 
     var body: some View {
         ScrollView {
@@ -16,7 +16,7 @@ struct OnboardingView: View {
                     Text("ARdeck")
                         .font(.system(size: 44, weight: .heavy, design: .rounded))
                         .foregroundStyle(.white)
-                    Text("掌机模式 · 手柄与触屏双模式")
+                    Text("iOS 上的 Windows / Steam Deck 模拟器 · 登录 Steam 下载并运行库存游戏")
                         .foregroundStyle(ShellTheme.textSecondary)
                 }
                 .padding(.top, 18)
@@ -66,17 +66,57 @@ struct OnboardingView: View {
 
     private var signInCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("2. Steam 登录（接入 Madeira SwiftSteam 后启用）")
-                .font(.headline)
-                .foregroundStyle(.white)
-            TextField("Steam 账号名", text: $account)
+            HStack(spacing: 8) {
+                Text("2. Steam 登录与库存同步")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                if model.isSignedIn, let name = model.accountName {
+                    Text("已登录：\(name)")
+                        .font(.caption.bold())
+                        .foregroundStyle(ShellTheme.green)
+                }
+            }
+            TextField("SteamID64（17 位数字，例如 7656119…）", text: $steamID)
+                .textFieldStyle(.roundedBorder)
+                .keyboardType(.numberPad)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            SecureField("Steam Web API Key（32 位十六进制）", text: $apiKey)
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
-            SecureField("Steam Guard 验证码（首次）", text: $steamGuardCode)
-                .textFieldStyle(.roundedBorder)
-            Text("集成构建将调用 Madeira `SteamSignIn`（IAuthenticationService 协议，密码 + Steam Guard，token 存 Keychain）。纯手柄输入时请使用手柄网格键盘组件（GridKeyboard）。")
-                .font(.caption)
-                .foregroundStyle(ShellTheme.textSecondary)
+                .autocorrectionDisabled()
+            let signInID = "action:steamSignIn"
+            Button {
+                model.noteTouch()
+                Task { await model.signInToSteam(steamID64: steamID, key: apiKey) }
+            } label: {
+                HStack(spacing: 8) {
+                    if model.isSigningIn { ProgressView().tint(.black) }
+                    Text(model.isSigningIn ? "正在连接 Steam…" : "登录并同步库存")
+                        .font(.subheadline.bold())
+                }
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(ShellTheme.accent))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isSigningIn)
+            .focusRing(model.isFocused(signInID))
+            .focusTarget(id: signInID, container: "onboarding")
+            if let error = model.steamError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(ShellTheme.amber)
+            } else if model.isSignedIn {
+                Text("已从 Steam 拉取 \(model.games.count) 款库存游戏；进入掌机模式后可在库中安装并运行。")
+                    .font(.caption)
+                    .foregroundStyle(ShellTheme.green)
+            } else {
+                Text("Web API Key 获取：https://steamcommunity.com/dev/apikey （Key 只保存在本机，不会上传）。账号密码 + Steam Guard 登录由 Madeira SwiftSteam 在集成构建中提供；纯手柄输入请使用手柄网格键盘。")
+                    .font(.caption)
+                    .foregroundStyle(ShellTheme.textSecondary)
+            }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)

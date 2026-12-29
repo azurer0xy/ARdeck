@@ -33,6 +33,32 @@ public protocol RuntimeHosting: Sendable {
     func requestGracefulExit(timeoutSeconds: Double) async -> (cleanly: Bool, changedPaths: [String])
 }
 
+public enum DepotDownloadError: Error, LocalizedError, Equatable, Sendable {
+    case runtimeUnavailable
+    case contentUnavailable(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .runtimeUnavailable:
+            "当前独立 Shell 未内嵌 Steam 下载引擎（depot 下载需要 Madeira 运行时的 Steam CM 会话）"
+        case .contentUnavailable(let reason):
+            "游戏内容不可用：\(reason)"
+        }
+    }
+}
+
+/// Downloads and installs the depot content for a Steam app into the active
+/// Wine prefix. Integrated builds back this with Madeira's `SteamInstall`
+/// (authenticated CM session); the standalone shell has no engine, so tasks
+/// stay in `DownloadPhase.waitingForRuntime`.
+public protocol DepotDownloading: Sendable {
+    /// Reports `(receivedBytes, totalBytes)` on the main actor as data arrives.
+    func download(
+        appID: Int,
+        onProgress: @escaping @Sendable (_ receivedBytes: Int64, _ totalBytes: Int64) async -> Void
+    ) async throws
+}
+
 public struct GameLaunchProfile: Equatable, Codable, Sendable {
     public var graphicsBackend: GraphicsBackend
     public var fpsCap: Int

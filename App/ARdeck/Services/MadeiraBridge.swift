@@ -13,9 +13,11 @@ enum MadeiraBridgeError: Error, LocalizedError {
     }
 }
 
-/// Maps ARdeck's LibraryProviding to Madeira's Steam library modules.
+/// Demo library shown before a Steam account is linked. Once the user signs
+/// in from onboarding/settings, `DeckShellModel` reads the real owned-games
+/// library through `SteamWebAPIClient` and no longer calls this provider.
 /// Integration targets (see docs/INTEGRATION.md):
-///   - app/Madeira/SwiftSteam/Library/SteamLibraryFetcher.swift  -> owned apps + PICS metadata
+///   - app/Madeira/SwiftSteam/Library/SteamLibraryFetcher.swift  -> owned apps + PICS metadata (depot sizes, install state)
 ///   - app/Madeira/SwiftSteam/SteamGames.swift (`SteamGamesRules.items`) -> install/download state
 ///   - app/Madeira/SteamGames.swift (`SteamGamesRules.cover`)    -> cover artwork URL resolution
 struct MadeiraBridgeLibraryProvider: LibraryProviding {
@@ -25,6 +27,19 @@ struct MadeiraBridgeLibraryProvider: LibraryProviding {
         guard !useMockData else { return GameItem.sampleLibrary }
         // TODO(M0): call SteamLibraryFetcher / SteamGamesRules.items and map to GameItem.
         return GameItem.sampleLibrary
+    }
+}
+
+/// Depot download engine bridge. Madeira downloads game content inside an
+/// authenticated Steam CM session (`SteamInstall`), which the standalone
+/// shell does not embed — so install tasks stay in `.waitingForRuntime`
+/// until this is swapped for the real implementation.
+struct MadeiraBridgeDepotDownloader: DepotDownloading {
+    func download(
+        appID: Int,
+        onProgress: @escaping @Sendable (Int64, Int64) async -> Void
+    ) async throws {
+        throw DepotDownloadError.runtimeUnavailable
     }
 }
 

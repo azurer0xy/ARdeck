@@ -80,6 +80,11 @@ final class DeckShellModel: ObservableObject {
     @Published var isSignedIn: Bool = false
     @Published var launchProfiles: [Int: GameLaunchProfile] = [:]
 
+    // Steam account & downloads
+    @Published var isSigningIn: Bool = false
+    @Published var steamError: String?
+    @Published private(set) var downloads = DownloadQueue()
+
     // Focus & Input
     @Published var focusEngine = FocusEngine()
     @Published var arbitrator = InputArbitrator()
@@ -95,17 +100,28 @@ final class DeckShellModel: ObservableObject {
     private var environmentProbe: any EnvironmentProbing
     private var libraryProvider: any LibraryProviding
     private var runtimeHost: any RuntimeHosting
+    private let steamClient: SteamWebAPIClient
+    private let depotDownloader: (any DepotDownloading)?
+    private var steamCredentials: SteamCredentials?
     private static let preferencesKey = "ardeck.preferences.v1"
+    private static let steamCredentialsKey = "ardeck.steam.credentials.v1"
+    private static let steamLibraryKey = "ardeck.steam.library.v1"
+    private static let steamPersonaKey = "ardeck.steam.persona.v1"
+    private static let steamSignedInKey = "ardeck.steam.signedIn.v1"
     private static let pageHeight: Double = 420
 
     init(
         environmentProbe: any EnvironmentProbing = IOSEnvironmentProbe(),
         libraryProvider: any LibraryProviding = MadeiraBridgeLibraryProvider(),
-        runtimeHost: any RuntimeHosting = MadeiraBridgeRuntimeHost()
+        runtimeHost: any RuntimeHosting = MadeiraBridgeRuntimeHost(),
+        steamClient: SteamWebAPIClient = SteamWebAPIClient(),
+        depotDownloader: (any DepotDownloading)? = nil
     ) {
         self.environmentProbe = environmentProbe
         self.libraryProvider = libraryProvider
         self.runtimeHost = runtimeHost
+        self.steamClient = steamClient
+        self.depotDownloader = depotDownloader
         self.isOnboarded = UserDefaults.standard.bool(forKey: "ardeck.onboarded")
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let fileURL = support.appendingPathComponent("ARdeck/pending-sync.json")
@@ -113,6 +129,7 @@ final class DeckShellModel: ObservableObject {
         let queue = PendingSyncQueue.load(from: fileURL)
         self.sessionMachine = SessionMachine(state: GameSessionState(pendingQueue: queue))
         loadPreferences()
+        loadSteamSession()
         syncArbitratorContext()
     }
 
@@ -127,10 +144,236 @@ final class DeckShellModel: ObservableObject {
     }
 
     func refreshLibrary() async {
+        if isSignedIn {
+            await refreshSteamLibrary(silent: true)
+            return
+        }
         do {
             games = try await libraryProvider.fetchLibrary()
         } catch {
             banner = "库加载失败：\(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Steam account (Web API)
+
+    private func loadSteamSession() {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: Self.steamSignedInKey),
+              let credData = defaults.data(forKey: Self.steamCredentialsKey),
+              let creds = try? JSONDecoder().decode(SteamCredentials.self, from: credData) else { return }
+        steamCredentials = creds
+        isSignedIn = true
+        accountName = defaults.string(forKey: Self.steamPersonaKey)
+        if let data = defaults.data(forKey: Self.steamLibraryKey),
+           let saved = try? JSONDecoder().decode([GameItem].self, from: data) {
+            games = saved
+        }
+        applyDownloadStateToGames()
+    }
+
+    private func persistSteamSession(credentials: SteamCredentials, persona: String, games: [GameItem]) {
+        let defaults = UserDefaults.standard
+        if let credData = try? JSONEncoder().encode(credentials) {
+            defaults.set(credData, forKey: Self.steamCredentialsKey)
+        }
+        if let libData = try? JSONEncoder().encode(games) {
+            defaults.set(libData, forKey: Self.steamLibraryKey)
+        }
+        defaults.set(persona, forKey: Self.steamPersonaKey)
+        defaults.set(true, forKey: Self.steamSignedInKey)
+    }
+
+    /// Signs in with a SteamID64 + Steam Web API key, verifies them against
+    /// Steam and pulls the owned-games library.
+    func signInToSteam(steamID64: String, key: String) async {
+        guard !isSigningIn else { return }
+        let credentials = SteamCredentials(steamID64: steamID64, webAPIKey: key).trimmed
+        guard credentials.isValid else {
+            steamError = SteamWebAPIError.invalidCredentials.localizedDescription
+            return
+        }
+        isSigningIn = true
+        steamError = nil
+        defer { isSigningIn = false }
+        do {
+            let snapshot = try await steamClient.verify(credentials: credentials)
+            remember(snapshot: snapshot, credentials: credentials)
+            banner = "已登录 Steam：\(snapshot.player.personaName) · 库存 \(snapshot.games.count) 款游戏"
+        } catch {
+            steamError = error.localizedDescription
+        }
+    }
+
+    /// Re-fetches player + owned games with the saved credentials. Keeps the
+    /// cached library when the network call fails (`silent` = startup refresh).
+    func refreshSteamLibrary(silent: Bool) async {
+        guard let credentials = steamCredentials else {
+            steamError = "尚未登录 Steam 账号"
+            return
+        }
+        guard !isSigningIn else { return }
+        isSigningIn = true
+        steamError = nil
+        defer { isSigningIn = false }
+        do {
+            let snapshot = try await steamClient.verify(credentials: credentials)
+            remember(snapshot: snapshot, credentials: credentials)
+            if !silent { banner = "Steam 库存已同步：\(snapshot.games.count) 款游戏" }
+        } catch {
+            if silent {
+                banner = "Steam 同步失败（显示本地缓存）：\(error.localizedDescription)"
+            } else {
+                steamError = error.localizedDescription
+            }
+        }
+    }
+
+    private func remember(snapshot: SteamAccountSnapshot, credentials: SteamCredentials) {
+        let existing = Dictionary(games.map { ($0.appID, $0) }, uniquingKeysWith: { first, _ in first })
+        var mapped = snapshot.games.map { GameItem(steamGame: $0) }
+        for index in mapped.indices {
+            guard let old = existing[mapped[index].appID] else { continue }
+            mapped[index].isInstalled = old.isInstalled
+            mapped[index].isDownloading = old.isDownloading
+            mapped[index].downloadProgress = old.downloadProgress
+            mapped[index].isFavorite = old.isFavorite
+            mapped[index].cloudState = old.cloudState
+            mapped[index].compatibility = old.compatibility
+            mapped[index].lastPlayed = old.lastPlayed ?? mapped[index].lastPlayed
+        }
+        steamCredentials = credentials
+        accountName = snapshot.player.personaName
+        isSignedIn = true
+        games = mapped
+        applyDownloadStateToGames()
+        persistSteamSession(credentials: credentials, persona: snapshot.player.personaName, games: mapped)
+    }
+
+    func signOutSteam() {
+        let defaults = UserDefaults.standard
+        for key in [Self.steamCredentialsKey, Self.steamLibraryKey, Self.steamPersonaKey, Self.steamSignedInKey] {
+            defaults.removeObject(forKey: key)
+        }
+        steamCredentials = nil
+        isSignedIn = false
+        accountName = nil
+        steamError = nil
+        isSigningIn = false
+        downloads = DownloadQueue()
+        games = GameItem.sampleLibrary
+        banner = "已退出 Steam 账号，当前为演示库"
+    }
+
+    // MARK: - Download queue
+
+    /// Play button entry: installed games launch immediately, everything else
+    /// is queued for download + install first.
+    func beginPlay(_ game: GameItem) {
+        if game.isInstalled {
+            startGame(game)
+        } else {
+            installGame(game)
+        }
+    }
+
+    /// Adds the game to the download queue and hands it to the depot engine.
+    /// Without a depot engine (standalone shell) the task waits for the runtime.
+    func installGame(_ game: GameItem) {
+        if downloads.enqueue(appID: game.appID, title: game.title) {
+            applyDownloadStateToGames()
+        }
+        guard let entry = downloads.entry(for: game.appID) else { return }
+        switch entry.phase {
+        case .downloading, .installing:
+            banner = "正在下载：\(game.title)"
+        case .completed:
+            banner = "\(game.title) 已安装完成，点击开始游戏"
+        case .waitingForRuntime:
+            banner = "已登记下载：\(game.title)。独立 Shell 不含 Steam 下载引擎，接入 Madeira 运行时后开始下载 depot"
+        default:
+            break
+        }
+        guard let downloader = depotDownloader else {
+            if entry.phase != .completed {
+                downloads.waitForRuntime(appID: game.appID)
+                applyDownloadStateToGames()
+            }
+            return
+        }
+        startDownload(appID: game.appID, using: downloader)
+    }
+
+    func retryDownload(appID: Int) {
+        guard let downloader = depotDownloader else {
+            downloads.waitForRuntime(appID: appID)
+            applyDownloadStateToGames()
+            banner = "下载仍需 Madeira 运行时（Steam CM 会话）"
+            return
+        }
+        startDownload(appID: appID, using: downloader)
+    }
+
+    func cancelDownload(appID: Int) {
+        guard downloads.cancel(appID: appID) else { return }
+        applyDownloadStateToGames()
+        if let index = games.firstIndex(where: { $0.appID == appID }) {
+            games[index].isDownloading = false
+            games[index].downloadProgress = 0
+        }
+    }
+
+    private func startDownload(appID: Int, using downloader: any DepotDownloading) {
+        guard downloads.start(appID: appID) != nil else { return }
+        applyDownloadStateToGames()
+        Task { [weak self] in
+            do {
+                try await downloader.download(appID: appID) { [weak self] received, total in
+                    await self?.applyDownloadProgress(appID: appID, receivedBytes: received, totalBytes: total)
+                }
+                self?.completeDownload(appID: appID)
+            } catch {
+                self?.failDownload(appID: appID, reason: error.localizedDescription)
+            }
+        }
+    }
+
+    private func applyDownloadProgress(appID: Int, receivedBytes: Int64, totalBytes: Int64) {
+        _ = downloads.updateProgress(appID: appID, receivedBytes: receivedBytes, totalBytes: totalBytes)
+        applyDownloadStateToGames()
+    }
+
+    private func completeDownload(appID: Int) {
+        _ = downloads.complete(appID: appID)
+        applyDownloadStateToGames()
+        if let index = games.firstIndex(where: { $0.appID == appID }) {
+            banner = "下载完成：\(games[index].title)"
+        }
+    }
+
+    private func failDownload(appID: Int, reason: String) {
+        _ = downloads.fail(appID: appID, reason: reason)
+        applyDownloadStateToGames()
+        steamError = "下载失败：\(reason)"
+    }
+
+    /// Mirrors queue phase onto `games` so library cards / detail pages show
+    /// the right installed / downloading state.
+    private func applyDownloadStateToGames() {
+        guard !downloads.isEmpty else { return }
+        for index in games.indices {
+            guard let entry = downloads.entry(for: games[index].appID) else { continue }
+            if entry.phase.marksGameDownloading {
+                games[index].isDownloading = true
+                games[index].downloadProgress = entry.progress
+            } else if entry.phase == .completed {
+                games[index].isDownloading = false
+                games[index].downloadProgress = 1
+                games[index].isInstalled = true
+            } else {
+                games[index].isDownloading = false
+                games[index].downloadProgress = entry.progress
+            }
         }
     }
 
@@ -424,6 +667,10 @@ final class DeckShellModel: ObservableObject {
             banner = nil
         case "toggleHUD":
             togglePerformanceHUD()
+        case "steamSync":
+            Task { await refreshSteamLibrary(silent: false) }
+        case "steamSignOut":
+            signOutSteam()
         case "finishOnboarding":
             finishOnboarding()
         case "resetOnboarding":
@@ -442,7 +689,11 @@ final class DeckShellModel: ObservableObject {
                 NotificationCenter.default.post(name: .ardeckLibraryFilter, object: index)
             } else if action.hasPrefix("play:"), let appID = Int(String(action.dropFirst(5))),
                let game = games.first(where: { $0.appID == appID }) {
-                startGame(game)
+                beginPlay(game)
+            } else if action.hasPrefix("retryDownload:"), let appID = Int(String(action.dropFirst(14))) {
+                retryDownload(appID: appID)
+            } else if action.hasPrefix("cancelDownload:"), let appID = Int(String(action.dropFirst(15))) {
+                cancelDownload(appID: appID)
             } else if action.hasPrefix("cycleFps:"), let appID = Int(String(action.dropFirst(9))) {
                 let caps = [30, 45, 60, 120]
                 updateProfile(for: appID) { profile in

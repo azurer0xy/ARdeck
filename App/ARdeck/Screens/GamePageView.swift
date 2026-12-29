@@ -38,9 +38,9 @@ struct GamePageView: View {
                         let playID = "action:play:\(game.appID)"
                         Button {
                             model.noteTouch()
-                            model.startGame(game)
+                            model.beginPlay(game)
                         } label: {
-                            Text(game.isInstalled ? "开始游戏" : "安装并运行")
+                            Text(playLabel(for: game))
                                 .font(.headline)
                                 .foregroundStyle(.black)
                                 .frame(width: 220, height: 54)
@@ -72,6 +72,18 @@ struct GamePageView: View {
             }
         } else {
             Text("未找到该游戏").foregroundStyle(.white)
+        }
+    }
+
+    private func playLabel(for game: GameItem) -> String {
+        if game.isInstalled { return "开始游戏" }
+        guard let entry = model.downloads.entry(for: game.appID) else { return "安装并运行" }
+        switch entry.phase {
+        case .waitingForRuntime: return "已登记 · 等待运行时"
+        case .failed: return "重试下载"
+        case .queued, .downloading, .installing: return "下载中 \(Int(entry.progress * 100))%"
+        case .paused: return "继续下载"
+        case .completed: return "开始游戏"
         }
     }
 

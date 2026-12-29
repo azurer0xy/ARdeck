@@ -20,6 +20,8 @@
 │                   虚拟按键(virtualControl) 与触屏同路仲裁          │
 │ SessionMachine    Idle→检查→拉云→启动→运行→保存退出→同步→重启    │
 │ CloudPlanner      本地/远端/基线 SHA 三方比较 → 上传/下载/冲突    │
+│ SteamWebAPI       GetPlayerSummaries + GetOwnedGames（真实库存）  │
+│ DownloadQueue     排队→下载→安装→完成 / 暂停 / 失败重试 / 待运行时 │
 │ PendingSyncQueue  原子落盘的待上传队列（崩溃恢复 + 部分确认）      │
 │ CompatibilityCatalog  四档兼容徽章 + Playport JSON 容错解析     │
 │ Ports             EnvironmentProbing / LibraryProviding /       │
