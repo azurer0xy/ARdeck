@@ -67,9 +67,9 @@ jobs:
           file "$APP_PATH/ARdeck"
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
-          find build/ipa/Payload/ARdeck.app/Frameworks -type f \( -name "*.dylib" -o -name "*.framework" \) 2>/dev/null | while read -r item; do
-            codesign --force --sign - "$item" || true
-          done
+          if [ -d build/ipa/Payload/ARdeck.app/Frameworks ]; then
+            find build/ipa/Payload/ARdeck.app/Frameworks -type f \( -name "*.dylib" \) -exec codesign --force --sign - {} \;
+          fi
           if [ -d build/ipa/Payload/ARdeck.app/Frameworks ]; then
             for fw in build/ipa/Payload/ARdeck.app/Frameworks/*.framework; do
               if [ -d "$fw" ]; then codesign --force --sign - "$fw"; fi
