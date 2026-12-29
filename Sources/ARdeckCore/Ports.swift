@@ -107,6 +107,6 @@ public extension GameItem {
         GameItem(appID: 413150, title: "Stardew Valley", isInstalled: true, playtimeMinutes: 6420, compatibility: .verified, cloudState: .synced),
         GameItem(appID: 1145360, title: "Hades", isInstalled: true, playtimeMinutes: 1830, compatibility: .playableWithIssues, cloudState: .pendingUpload),
         GameItem(appID: 367520, title: "Hollow Knight", isInstalled: false, playtimeMinutes: 910, compatibility: .verified, cloudState: .unknown),
-        GameItem(appID: 620, title: "Portal 2", isInstalled: true, isDownloading: true, downloadProgress: 0.42, compatibility: .playableWithIssues, cloudState: .unknown),
+        GameItem(appID: 620, title: "Portal 2", isInstalled: true, playtimeMinutes: 1200, compatibility: .playableWithIssues, cloudState: .unknown),
     ]
 }
