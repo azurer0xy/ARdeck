@@ -4,18 +4,49 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   core-tests:
-    runs-on: macos-15
+    name: ARdeckCore tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: swift:6.0
     steps:
       - uses: actions/checkout@v4
       - name: Swift version
         run: swift --version
       - name: Run ARdeckCore tests
         run: swift test
-      - name: Generate Xcode project
+
+  ios-simulator-build:
+    name: iOS Simulator build (Xcode 26)
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show macOS and Xcode toolchain
         run: |
-          brew install xcodegen
-          xcodegen generate
-          xcodebuild -project ARdeck.xcodeproj -scheme ARdeck -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+          sw_vers
+          ls -d /Applications/Xcode* || true
+          XCODE26=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE26" ]; then
+            sudo xcode-select -s "$XCODE26/Contents/Developer"
+          elif [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Build for iOS Simulator
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ARdeck.xcodeproj \
+            -scheme ARdeck \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build

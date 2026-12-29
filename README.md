@@ -10,7 +10,7 @@
 
 - **开机即掌机模式**：首次进入引导（JIT / Increased Memory Limit 自检 → Steam 登录 → Home），之后直接进入 Home。
 - **界面结构**：Home（最近游玩/全部游戏）、Library（封面网格、筛选、搜索、兼容徽章、云状态角标）、Game 页（开始/安装、每游戏图形配置）、Downloads、Settings，以及左侧 Steam 菜单、右侧 Quick Access（…）、游戏内覆盖层与电源菜单。
-- **手柄**：GameController 框架，支持 Xbox / DualSense / Switch Pro / MFi，热插拔、Xbox/PS 按键提示自适应，2D 空间焦点导航、焦点记忆、LT/RT 翻页；游戏内走 XInput，Guide 单击打开 Steam 菜单、双击 Quick Access、长按电源菜单（手柄震动触觉待接入）。
+- **手柄**：GameController 框架，支持 Xbox / DualSense / Switch Pro / MFi，热插拔、Xbox/PS 按键提示自适应，2D 空间焦点导航、焦点记忆、LT/RT 翻页、方向键/左摇杆长按连发；游戏内走 XInput，Guide 单击打开 Steam 菜单、双击 Quick Access、长按电源菜单（手柄震动触觉待接入）。
 - **触屏**：所有界面可直接点击、手势滚动、中文输入；游戏内虚拟按键（合并为玩家 1）、可拖动悬浮按钮、游戏内快捷面板。
 - **双输入仲裁**：触摸后隐藏焦点环但点击直接生效；任何手柄输入立即恢复焦点环；覆盖层打开时游戏输入锁定。
 
@@ -28,7 +28,7 @@ docs/                         架构说明、Madeira 集成映射表、操作与
 
 ## 下载 IPA（自签安装）
 
-发布页：**https://github.com/azurer0xy/ARdeck/releases** （最新版：`v1.0.1` 附带 `ARdeck-v1.0.1.ipa`，单包同时适配 iOS 26 与 iOS 27；若 Release 附件尚未出现，说明 CI 的 macOS runner 仍在排队，可查看 Actions 页的 `Build & Release IPA` 运行状态）
+发布页：**https://github.com/azurer0xy/ARdeck/releases** （最新版：`v1.0.2` 附带 `ARdeck-v1.0.2.ipa`，单包同时适配 iOS 26 与 iOS 27；若 Release 附件尚未出现，说明 CI 的 macOS runner 仍在排队，可查看 Actions 页的 `Build & Release IPA` 运行状态）
 
 - 该 IPA 为真机 arm64 构建并做了 ad-hoc 签名，请用 SideStore / AltStore Classic / AltStore Impactor 使用你自己的 Apple ID **重签安装**（不要直接点开安装描述文件）。
 - 当前 IPA 是 ARdeck 掌机前端 Shell（含演示库与游戏内虚拟手柄演示）；如需在手机上直接对照运行 Wine 游戏，可同时安装上游官方运行时包：https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31.ipa

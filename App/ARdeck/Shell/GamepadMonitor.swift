@@ -13,6 +13,8 @@ final class GamepadMonitor: ObservableObject {
     private var previousMenuDown: [ObjectIdentifier: Bool] = [:]
     private var guideRecognizers: [ObjectIdentifier: GuideGestureRecognizer] = [:]
     private var longPressTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var repeatDirections: [ObjectIdentifier: ShellButton] = [:]
+    private var repeatTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var observers: [NSObjectProtocol] = []
 
     func start() {
@@ -34,6 +36,9 @@ final class GamepadMonitor: ObservableObject {
         observers.removeAll()
         longPressTasks.values.forEach { $0.cancel() }
         longPressTasks.removeAll()
+        repeatTasks.values.forEach { $0.cancel() }
+        repeatTasks.removeAll()
+        repeatDirections.removeAll()
         guideRecognizers.removeAll()
         previousMenuDown.removeAll()
         previousButtons.removeAll()
@@ -63,6 +68,7 @@ final class GamepadMonitor: ObservableObject {
                 for button in newlyPressed.sorted(by: { $0.rawValue < $1.rawValue }) {
                     self.model?.handleGamepadButton(button, vendorID: vendorID)
                 }
+                self.updateDirectionRepeat(snapshot: snapshot, key: key, vendorID: vendorID)
             }
         }
     }
@@ -74,6 +80,9 @@ final class GamepadMonitor: ObservableObject {
         guideRecognizers.removeValue(forKey: key)
         longPressTasks[key]?.cancel()
         longPressTasks.removeValue(forKey: key)
+        repeatTasks[key]?.cancel()
+        repeatTasks.removeValue(forKey: key)
+        repeatDirections.removeValue(forKey: key)
         if GCController.controllers().isEmpty {
             model?.connectedControllerName = nil
         }
@@ -110,6 +119,30 @@ final class GamepadMonitor: ObservableObject {
             longPressTasks[key]?.cancel()
             longPressTasks[key] = nil
             emit(gestures, vendorID: vendorID)
+        }
+    }
+
+    /// Holding a direction on the d-pad or left stick repeats focus moves:
+    /// first repeat after 420 ms, then every 130 ms (Steam Deck style).
+    /// Gameplay input (a running game without an overlay) is left alone.
+    private func updateDirectionRepeat(snapshot: Set<ShellButton>, key: ObjectIdentifier, vendorID: String) {
+        let held = [ShellButton.up, .down, .left, .right].first { snapshot.contains($0) }
+        if repeatDirections[key] == held { return }
+        repeatTasks[key]?.cancel()
+        repeatTasks[key] = nil
+        repeatDirections[key] = held
+        guard let held else { return }
+        repeatTasks[key] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 420_000_000)
+            while !Task.isCancelled {
+                guard let self, let model = self.model else { return }
+                if case .inGame = model.arbitrator.context {
+                    // Gameplay input belongs to the runtime; nothing to repeat here.
+                } else {
+                    model.handleGamepadButton(held, vendorID: vendorID)
+                }
+                try? await Task.sleep(nanoseconds: 130_000_000)
+            }
         }
     }
 

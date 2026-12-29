@@ -1,6 +1,14 @@
-# ARdeck v1.0.1 — 首个构建验证版本（前端 Shell 原型）
+# ARdeck v1.0.2 — 应用图标 + 构建/测试流水线完善
 
-## 本次更新（v1.0.1）
+## 本次更新（v1.0.2）
+
+- **新增 App 图标**：`App/ARdeck/Assets.xcassets/AppIcon.appiconset`（1024×1024 单尺寸通用图标，无透明通道），桌面与设置中不再显示空白图标；`project.yml` 启用 `ASSETCATALOG_COMPILER_APPICON_NAME` 并写入 `CFBundleIconName`。
+- **版本号与标签对齐**：`MARKETING_VERSION = 1.0.2`，`CURRENT_PROJECT_VERSION = 3`（v1.0.1 的 IPA 内仍是 1.0.0/1）。
+- **CI 拆分**：`ARdeckCore` 单测改为 `ubuntu-latest` + `swift:6.0` 容器，不再和 macOS runner 排队互相拖累；iOS 模拟器构建拆成独立 job（Xcode 26，`CODE_SIGNING_ALLOWED=NO`），并补 `workflow_dispatch`。
+- **手柄方向连发**：长按十字键或左摇杆约 0.42s 后开始每 0.13s 重复移动焦点（Steam Deck 风格）；游戏运行中（无覆盖层）不触发，交给运行时处理。
+- 保留 v1.0.1 全部修复：Guide 手势时序（点击=Steam 菜单 / 双击=Quick Access / 长按=电源菜单，松开才判定）、焦点初始落点与覆盖层焦点隔离、游戏内 Guide 映射对齐、`launchFailed` 解锁状态机、云存档待同步续传、虚拟手柄接通、设置/下载/详情页手柄可达、Home 焦点滚动、LT/RT 翻页、X 键收藏、偏好持久化。
+
+## v1.0.1 更新摘要
 
 - **修复 Guide 按键手势**：新增可单测的 `GuideGestureRecognizer`（点击=Steam 菜单，双击=Quick Access，长按≥0.65s=电源菜单，松开时才判定点击）。修复了旧版“单点 Guide 在 650ms 后又触发长按、最终永远打开电源菜单”的问题，移除了对已废弃 `controllerPausedHandler` 的误用。
 - **修复焦点初始化**：切 Tab、进入游戏详情、返回、退出会话后，焦点会落到内容区首项并立即显示焦点环（旧版会落到不可见的顶栏“…”上，第一次按 A 误开 Quick Access）。
@@ -15,7 +23,7 @@
 
 ## 安装包说明
 
-本 Release 附件 `ARdeck-v1.0.1.ipa` 是 **真机 arm64（iPhoneOS）构建** 的未上架自签包：
+本 Release 附件 `ARdeck-v1.0.2.ipa` 是 **真机 arm64（iPhoneOS）构建** 的未上架自签包：
 - 构建时用 `CODE_SIGNING_ALLOWED=NO` 编译，再对 `.app` 做了 **ad-hoc（`codesign -s -`）签名**，并写入 JIT / Increased Memory Limit / Extended Virtual Addressing 的 entitlements。
 - 安装时请用 **AltStore Classic / SideStore / AltStore Impactor / Xcode** 等侧载工具，用你的 Apple ID **重签后安装**（SideStore/AltStore 会自动替换证书签名）。
 
