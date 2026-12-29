@@ -30,7 +30,7 @@ Tests/ARdeckCoreTests/        49 个单元测试（swift test 可运行）
 Vendor/SwiftSteam/            内嵌的 Madeira SwiftSteam（CM 协议、Steam Guard 登录、PICS 库、depot 下载与解密）
 App/ARdeck/                   SwiftUI iOS 应用（Shell 界面、手柄桥 GameController、环境自检、MadeiraBridge 适配点、AppIcon 资产目录）
 project.yml                   XcodeGen 工程描述（生成 ARdeck.xcodeproj）
-docs/                         架构说明、Madeira 集成映射表、操作与键位规范
+docs/                         架构说明、Madeira 集成映射表、操作与键位规范、JIT 回环连接自检（JIT_LOOPBACK.md）
 ```
 
 ## 下载 IPA（自签安装）
