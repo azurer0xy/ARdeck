@@ -21,14 +21,14 @@ Package.swift                 SwiftPM 包（ARdeckCore 跨平台纯 Swift 核心
 Sources/ARdeckCore/           焦点引擎 FocusEngine、输入仲裁 InputArbitrator、会话状态机 SessionMachine、
                               云存档计划 CloudPlanner、PendingSyncQueue 持久化、兼容目录解析、端口协议
 Tests/ARdeckCoreTests/        30 个单元测试（swift test 可运行）
-App/ARdeck/                   SwiftUI iOS 应用（Shell 界面、手柄桥 GameController、环境自检、MadeiraBridge 适配点）
+App/ARdeck/                   SwiftUI iOS 应用（Shell 界面、手柄桥 GameController、环境自检、MadeiraBridge 适配点、AppIcon 资产目录）
 project.yml                   XcodeGen 工程描述（生成 ARdeck.xcodeproj）
 docs/                         架构说明、Madeira 集成映射表、操作与键位规范
 ```
 
 ## 下载 IPA（自签安装）
 
-发布页：**https://github.com/azurer0xy/ARdeck/releases** （最新版：`v1.0.2` 附带 `ARdeck-v1.0.2.ipa`，单包同时适配 iOS 26 与 iOS 27；若 Release 附件尚未出现，说明 CI 的 macOS runner 仍在排队，可查看 Actions 页的 `Build & Release IPA` 运行状态）
+发布页：**https://github.com/azurer0xy/ARdeck/releases** （最新版：`v1.0.0` 附带 `ARdeck-v1.0.0.ipa`，单包同时适配 iOS 26 与 iOS 27；若 Release 附件尚未出现，说明 CI 的 macOS runner 仍在排队，可查看 Actions 页的 `Build & Release IPA` 运行状态）
 
 - 该 IPA 为真机 arm64 构建并做了 ad-hoc 签名，请用 SideStore / AltStore Classic / AltStore Impactor 使用你自己的 Apple ID **重签安装**（不要直接点开安装描述文件）。
 - 当前 IPA 是 ARdeck 掌机前端 Shell（含演示库与游戏内虚拟手柄演示）；如需在手机上直接对照运行 Wine 游戏，可同时安装上游官方运行时包：https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31.ipa
