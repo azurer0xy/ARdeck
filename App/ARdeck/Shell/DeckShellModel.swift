@@ -311,7 +311,7 @@ final class DeckShellModel: ObservableObject {
 
     private func toggleFavoriteForFocused() {
         guard let id = focusEngine.currentID, id.hasPrefix("game:"),
-              let appID = Int(String(id.dropFirst(5)).prefix(while: { $0.isNumber })),
+              let appID = Int(String(String(id.dropFirst(5)).prefix(while: { $0.isNumber }))),
               let index = games.firstIndex(where: { $0.appID == appID }) else { return }
         games[index].isFavorite.toggle()
         banner = games[index].isFavorite ? "已加入收藏：\(games[index].title)" : "已取消收藏：\(games[index].title)"
@@ -380,7 +380,7 @@ final class DeckShellModel: ObservableObject {
             // Cards may carry a view suffix (e.g. "413150@recent"); the app id
             // is always the leading digits.
             let digits = raw.prefix { $0.isNumber }
-            if let appID = Int(digits), let game = games.first(where: { $0.appID == appID }) {
+            if let appID = Int(String(digits)), let game = games.first(where: { $0.appID == appID }) {
                 openGame(game)
             }
             return
