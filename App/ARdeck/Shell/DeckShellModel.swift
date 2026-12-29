@@ -83,6 +83,7 @@ final class DeckShellModel: ObservableObject {
     // Steam account & downloads
     @Published var isSigningIn: Bool = false
     @Published var steamError: String?
+    @Published var steamGuardPrompt: SteamGuardPrompt?
     @Published private(set) var downloads = DownloadQueue()
 
     // Focus & Input
@@ -103,6 +104,7 @@ final class DeckShellModel: ObservableObject {
     private let steamClient: SteamWebAPIClient
     private let depotDownloader: (any DepotDownloading)?
     private var steamCredentials: SteamCredentials?
+    private var downloadTasks: [Int: Task<Void, Never>] = [:]
     private static let preferencesKey = "ardeck.preferences.v1"
     private static let steamCredentialsKey = "ardeck.steam.credentials.v1"
     private static let steamLibraryKey = "ardeck.steam.library.v1"
@@ -115,7 +117,7 @@ final class DeckShellModel: ObservableObject {
         libraryProvider: any LibraryProviding = MadeiraBridgeLibraryProvider(),
         runtimeHost: any RuntimeHosting = MadeiraBridgeRuntimeHost(),
         steamClient: SteamWebAPIClient = SteamWebAPIClient(),
-        depotDownloader: (any DepotDownloading)? = nil
+        depotDownloader: (any DepotDownloading)? = SteamCMBridge.shared
     ) {
         self.environmentProbe = environmentProbe
         self.libraryProvider = libraryProvider
@@ -157,10 +159,22 @@ final class DeckShellModel: ObservableObject {
 
     // MARK: - Steam account (Web API)
 
+    private static let steamCMModeKey = "ardeck.steam.cmMode.v1"
+
     private func loadSteamSession() {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: Self.steamSignedInKey),
-              let credData = defaults.data(forKey: Self.steamCredentialsKey),
+        guard defaults.bool(forKey: Self.steamSignedInKey) else { return }
+        if defaults.bool(forKey: Self.steamCMModeKey), SteamCMBridge.shared.hasSavedToken {
+            accountName = defaults.string(forKey: Self.steamPersonaKey)
+            if let data = defaults.data(forKey: Self.steamLibraryKey),
+               let saved = try? JSONDecoder().decode([GameItem].self, from: data) {
+                games = saved
+            }
+            isSignedIn = true
+            applyDownloadStateToGames()
+            return
+        }
+        guard let credData = defaults.data(forKey: Self.steamCredentialsKey),
               let creds = try? JSONDecoder().decode(SteamCredentials.self, from: credData) else { return }
         steamCredentials = creds
         isSignedIn = true
@@ -208,6 +222,24 @@ final class DeckShellModel: ObservableObject {
     /// Re-fetches player + owned games with the saved credentials. Keeps the
     /// cached library when the network call fails (`silent` = startup refresh).
     func refreshSteamLibrary(silent: Bool) async {
+        if UserDefaults.standard.bool(forKey: Self.steamCMModeKey) {
+            guard !isSigningIn else { return }
+            isSigningIn = true
+            steamError = nil
+            defer { isSigningIn = false }
+            do {
+                let items = try await SteamCMBridge.shared.restoreAndFetchLibrary()
+                applyCMLibrary(items, persona: accountName ?? "Steam 玩家")
+                if !silent { banner = "Steam 库存已同步：\(items.count) 款游戏（CM 会话）" }
+            } catch {
+                if silent {
+                    banner = "Steam 同步失败（显示本地缓存）：\(error.localizedDescription)"
+                } else {
+                    steamError = error.localizedDescription
+                }
+            }
+            return
+        }
         guard let credentials = steamCredentials else {
             steamError = "尚未登录 Steam 账号"
             return
@@ -250,11 +282,82 @@ final class DeckShellModel: ObservableObject {
         persistSteamSession(credentials: credentials, persona: snapshot.player.personaName, games: mapped)
     }
 
-    func signOutSteam() {
+    // MARK: - Steam account + password + Steam Guard (CM session, enables downloads)
+
+    func signInWithSteamAccount(username: String, password: String) async {
+        let trimmed = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !password.isEmpty else {
+            steamError = "请输入 Steam 账号名和密码"
+            return
+        }
+        guard !isSigningIn else { return }
+        isSigningIn = true
+        steamError = nil
+        defer { isSigningIn = false }
+        do {
+            if let prompt = try await SteamCMBridge.shared.beginCredentialSignIn(username: trimmed, password: password) {
+                steamGuardPrompt = prompt
+                banner = prompt.codeType != nil ? "需要输入 Steam Guard 验证码" : "请在手机 Steam App 或邮箱中批准本次登录"
+                return
+            }
+            steamGuardPrompt = nil
+            let result = try await SteamCMBridge.shared.finishCredentialSignIn()
+            applyCMLibrary(result.games, persona: result.persona)
+            banner = "已登录 Steam：\(result.persona) · 库存 \(result.games.count) 款游戏（支持 depot 下载）"
+        } catch {
+            steamError = SteamSignIn.message(error)
+        }
+    }
+
+    func submitSteamGuard(code: String) async {
+        guard let prompt = steamGuardPrompt, !isSigningIn else { return }
+        isSigningIn = true
+        steamError = nil
+        defer { isSigningIn = false }
+        do {
+            let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, let type = prompt.codeType {
+                try await SteamCMBridge.shared.submitSteamGuard(code: trimmed, type: type)
+            }
+            let result = try await SteamCMBridge.shared.finishCredentialSignIn()
+            steamGuardPrompt = nil
+            applyCMLibrary(result.games, persona: result.persona)
+            banner = "已通过 Steam Guard 登录：\(result.persona) · 库存 \(result.games.count) 款"
+        } catch {
+            steamError = SteamSignIn.message(error)
+        }
+    }
+
+    private func applyCMLibrary(_ items: [GameItem], persona: String) {
+        let existing = Dictionary(games.map { ($0.appID, $0) }, uniquingKeysWith: { first, _ in first })
+        var mapped = items
+        for index in mapped.indices {
+            guard let old = existing[mapped[index].appID] else { continue }
+            mapped[index].isFavorite = old.isFavorite
+            mapped[index].cloudState = old.cloudState
+            mapped[index].compatibility = old.compatibility
+            mapped[index].playtimeMinutes = old.playtimeMinutes
+        }
+        accountName = persona
+        isSignedIn = true
+        games = mapped
+        applyDownloadStateToGames()
         let defaults = UserDefaults.standard
-        for key in [Self.steamCredentialsKey, Self.steamLibraryKey, Self.steamPersonaKey, Self.steamSignedInKey] {
+        defaults.set(true, forKey: Self.steamCMModeKey)
+        defaults.set(true, forKey: Self.steamSignedInKey)
+        defaults.set(persona, forKey: Self.steamPersonaKey)
+        if let data = try? JSONEncoder().encode(mapped) {
+            defaults.set(data, forKey: Self.steamLibraryKey)
+        }
+    }
+
+    func signOutSteam() {
+        SteamCMBridge.shared.signOut()
+        let defaults = UserDefaults.standard
+        for key in [Self.steamCredentialsKey, Self.steamLibraryKey, Self.steamPersonaKey, Self.steamSignedInKey, Self.steamCMModeKey] {
             defaults.removeObject(forKey: key)
         }
+        steamGuardPrompt = nil
         steamCredentials = nil
         isSignedIn = false
         accountName = nil
@@ -290,7 +393,7 @@ final class DeckShellModel: ObservableObject {
         case .completed:
             banner = "\(game.title) 已安装完成，点击开始游戏"
         case .waitingForRuntime:
-            banner = "已登记下载：\(game.title)。独立 Shell 不含 Steam 下载引擎，接入 Madeira 运行时后开始下载 depot"
+            banner = "已登记下载：\(game.title)。已登记下载"
         default:
             break
         }
@@ -299,6 +402,12 @@ final class DeckShellModel: ObservableObject {
                 downloads.waitForRuntime(appID: game.appID)
                 applyDownloadStateToGames()
             }
+            return
+        }
+        guard SteamCMBridge.shared.hasSavedToken else {
+            downloads.fail(appID: game.appID, reason: "需要先用账号密码登录 Steam")
+            applyDownloadStateToGames()
+            steamError = "下载库存游戏需要先通过「账号密码 + Steam Guard」登录 Steam（CM 会话才下发 depot 密钥）"
             return
         }
         startDownload(appID: game.appID, using: downloader)
@@ -315,6 +424,8 @@ final class DeckShellModel: ObservableObject {
     }
 
     func cancelDownload(appID: Int) {
+        downloadTasks[appID]?.cancel()
+        downloadTasks[appID] = nil
         guard downloads.cancel(appID: appID) else { return }
         applyDownloadStateToGames()
         if let index = games.firstIndex(where: { $0.appID == appID }) {
@@ -326,15 +437,20 @@ final class DeckShellModel: ObservableObject {
     private func startDownload(appID: Int, using downloader: any DepotDownloading) {
         guard downloads.start(appID: appID) != nil else { return }
         applyDownloadStateToGames()
-        Task { [weak self] in
+        downloadTasks[appID]?.cancel()
+        downloadTasks[appID] = Task { [weak self] in
             do {
                 try await downloader.download(appID: appID) { [weak self] received, total in
                     await self?.applyDownloadProgress(appID: appID, receivedBytes: received, totalBytes: total)
                 }
+                try Task.checkCancellation()
                 self?.completeDownload(appID: appID)
+            } catch is CancellationError {
+                // User-initiated cancellation already updated the queue.
             } catch {
                 self?.failDownload(appID: appID, reason: error.localizedDescription)
             }
+            self?.downloadTasks[appID] = nil
         }
     }
 

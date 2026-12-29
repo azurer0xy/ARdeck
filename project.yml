@@ -9,6 +9,9 @@ settings:
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    SWIFT_OBJC_BRIDGING_HEADER: App/ARdeck/ARdeck-Bridging-Header.h
+    HEADER_SEARCH_PATHS: "$(inherited) Vendor/SwiftSteam"
+    OTHER_LDFLAGS: "$(inherited) -lz -llzma"
     PRODUCT_BUNDLE_IDENTIFIER: dev.ardeck.ARdeck
     CODE_SIGN_STYLE: Automatic
 packages:
@@ -21,9 +24,17 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: App/ARdeck
+      - path: Vendor/SwiftSteam
+        excludes:
+          - SteamSignInView.swift
+          - zstd_edu.c
+      - path: Vendor/SwiftSteamCompat
     dependencies:
       - package: ARdeck
         product: ARdeckCore
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
     entitlements:
       path: App/ARdeck/ARdeck.entitlements
     info:

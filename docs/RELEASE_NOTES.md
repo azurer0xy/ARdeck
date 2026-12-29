@@ -1,8 +1,11 @@
-# ARdeck v1.0.0 — 首个可用版本（Shell + 真实 Steam 登录/库存/下载队列）
+# ARdeck v1.0.0 — Windows / Steam Deck 模拟器（首个可用版本：真实 Steam 登录与游戏下载）
 
 ## 本版本包含
 
-- **Steam 登录与库存同步（真实）**：引导页/设置页填写 SteamID64 + Steam Web API Key（仅存本机 UserDefaults），通过 Steam Web API `GetPlayerSummaries` + `GetOwnedGames` 校验账号并拉取真实库存（游戏名、游玩时长、最近游玩、封面/英雄图）；启动时自动同步并保留本地缓存，设置页可手动重新同步或退出登录。
+- **定位**：iOS 上的 Windows / Steam Deck 模拟器——Steam 账号登录 → 同步库存 → 下载 Windows 游戏文件 → 通过 Wine/FEX（DXMT）运行 Windows 游戏（本包运行层为挂载点，详见已知边界），搭配 Steam Deck 式 Game Mode 掌机界面，单一 IPA 同时适配 iOS 26 与 iOS 27。
+- **Steam 账号密码 + Steam Guard 登录（内嵌 SwiftSteam，真实协议）**：内嵌 Madeira `SwiftSteam` 模块（GPL-3.0 + Madeira Converter Exception）。通过 Valve `IAuthenticationService` 进行 RSA 加密密码登录，支持设备码/邮箱验证码 Steam Guard 以及手机 App 批准；refresh token 只保存在本机 Keychain。
+- **CM 会话库存同步（真实）**：登录后建立 `wss://` 加密 WebSocket CM 会话（`SteamSession`），按账号许可证列表 + PICS 拉取库存与封面，私密库存同样可拉取，不强制公开游戏详情。也可在引导页展开备选「SteamID64 + Web API Key」只读方式。
+- **真实 depot 下载（Steam CDN）**：`DepotDownloader` 通过 CM 会话获取 depot 密钥和清单码，从 Steam 官方内容服务器下载 Windows depot；支持断点续传日志、SHA-1 校验、zstd/LZMA/Zip 块解压，文件写入标准目录 `Application Support/SteamLibrary/steamapps/common/<游戏名>` 并生成 `appmanifest_<appid>.acf`。下载队列展示真实字节进度，支持取消（同时取消底层网络任务）与失败重试。
 - **下载队列**：`DownloadQueue` 状态机（排队 → 下载中 → 安装中 → 已完成；暂停/失败重试/移除/等待运行时）；Game 页「安装并运行」对未安装游戏登记下载队列，Downloads 页展示真实进度、字节数与阶段（独立 Shell 未内嵌 Steam 下载引擎，任务停在「等待运行时」，接入 Madeira 后由 `DepotDownloading` 引擎推进）。
 - **Steam 协议边界**：账号密码 + Steam Guard 登录与 depot 内容下载需合并 Madeira 运行时（`SteamSignIn` / `SteamInstall`）；`ARdeckCore` 已定义 `DepotDownloading` 协议与 `MadeiraBridgeDepotDownloader` 占位实现。
 - **Deck 式 Game Mode 横屏界面**：Home（最近游玩/全部游戏）、Library（兼容徽章/云状态角标/筛选/搜索/焦点自动滚动）、游戏详情页（每游戏图形后端与 FPS 上限切换）、Downloads、Settings。
@@ -28,7 +31,8 @@
 
 ## 已知边界
 
-- 本 IPA 是前端 Shell（含真实 Steam 账号登录/库存同步/下载队列、演示运行界面与可交互虚拟手柄），**尚未内嵌 Wine/FEX 运行时与 Steam 协议下载模块**：未登录时显示演示库；未安装游戏的下载任务会停在「等待运行时」；「开始游戏」为运行界面演示；云拉取/上传无远端。
+- 本 IPA **已内嵌真实 Steam 登录（账号密码 + Steam Guard）、CM 库存同步与 Steam CDN depot 下载模块**；下载得到的是真实 Windows 游戏文件。但包内**尚未内嵌编译好的 Wine/FEX + DXMT 二进制运行时**，点击「开始游戏」仍为运行界面演示，云存档远端上传亦为挂载点。
+- 大体积游戏下载需充足存储与稳定的 Wi-Fi，下载期间 App 需保持前台运行（iOS 后台限制）。Steam 下载速度取决于所选 CM/内容服务器区域与账号状态。
 - 把 ARdeck Shell 与 Madeira 合并编译需在其重型工具链环境（LLVM/FEX/Wine 全量编译，耗时数小时）下进行，映射表见仓库 `docs/INTEGRATION.md`。
 - “保存并退出后清理 Wine 状态的重启”在 iOS 上不能由 App 自行完成：独立演示构建原地回到 `.idle`；集成构建需外层 launcher 重启进程，启动后读取同一 `pending-sync.json` 续传。
 

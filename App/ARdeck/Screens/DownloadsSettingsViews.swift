@@ -140,7 +140,7 @@ struct DownloadsView: View {
         case .downloading: "正在从 Steam CDN 拉取游戏文件…"
         case .installing: "正在安装到 Wine 前缀…"
         case .paused: "下载已暂停"
-        case .waitingForRuntime: "需要集成 Madeira 运行时的 Steam 下载引擎（CM 会话）"
+        case .waitingForRuntime: "等待 Steam CM 下载会话"
         case .completed: "已安装，可开始游戏"
         case .failed(let reason): reason
         }
@@ -196,7 +196,7 @@ struct SettingsView: View {
                         .focusRing(model.isFocused(signOutID))
                         .focusTarget(id: signOutID, container: "settings-list")
                     } else {
-                        settingsRow("尚未登录 Steam。前往下方「维护 → 重新运行开机自检」进入登录页，填写 SteamID64 与 Web API Key 即可同步库存。")
+                        settingsRow("尚未登录 Steam。前往下方「维护 → 重新运行开机自检」进入登录页，推荐用「Steam 账号名 + 密码 + Steam Guard」登录，可同时获得库存同步与真实游戏下载权限。")
                     }
                     if let error = model.steamError {
                         settingsRow("Steam 错误：\(error)")

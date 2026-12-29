@@ -4,12 +4,16 @@
 路线 A：**自研 SwiftUI Deck Shell + Madeira 运行时/Steam 协议模块（适配层隔离）+ Playport 能力参考**。
 适配 **iOS 26 / iOS 27**，支持 **手柄与触屏双操作方式**，设计目标为启动后直接进入掌机主界面：**登录 Steam 账户 → 同步库存 → 下载安装游戏 → 运行（Wine/FEX）→ 保存退出并同步 Steam 云存档**。
 
-> 当前状态：**独立可编译的 Shell + 真实 Steam 账号接入**。`ARdeckCore` 含 49 个单元测试（`swift test` 全绿）；已实现 **Steam Web API 登录与真实库存同步**（`GetPlayerSummaries` + `GetOwnedGames`，本地缓存凭据与库存）、**下载队列状态机**（排队/下载/安装/暂停/失败重试/等待运行时）与 **depot 下载引擎协议 `DepotDownloading`**。Wine/FEX 运行时、Steam 协议登录（密码 + Steam Guard）与 depot 内容下载需合并 Madeira 运行时（`docs/INTEGRATION.md`），独立 Shell 中 `MadeiraBridgeDepotDownloader` 为占位实现（下载任务停在「等待运行时」）。
+> 当前状态：**内嵌真实 Steam 客户端协议（SwiftSteam）与真实 depot 下载器，Windows/Wine 二进制运行时仍为接口挂载**。本 IPA 直接内置 Madeira 的 `SwiftSteam` 模块（`Vendor/SwiftSteam`，GPL-3.0 + Madeira Converter Exception）：
+> - **Steam 账号密码 + Steam Guard 登录**：走 Valve 官方 `IAuthenticationService`（RSA 加密密码），支持手机 App / 邮箱验证码与手机端批准；token 只写入本机 Keychain。
+> - **CM 会话库存同步**：通过 `wss://` 加密 WebSocket 连接 Steam CM 服务器并建立 `SteamSession`，按账号许可证列表（License List）+ PICS 拉取库存——**不要求库存设为公开**，比 Web API Key 方式更完整。
+> - **真实 depot 下载**：`DepotDownloader` 使用 CM 会话下发的 depot 密钥与清单码，从 Steam 官方内容服务器 HTTPS 下载 Windows depot，支持断点续传日志、SHA-1 校验、VZstd（zstd 1.5.7）/ VZip（LZMA）/ PKZip 块解压，落地为标准 `steamapps/common/<游戏目录>` + `appmanifest_<appid>.acf`，库存设为已安装。
+> - **边界说明**：iOS 包体本身尚未内嵌编译好的 Wine/FEX + DXMT 可执行运行时（全量编译 LLVM/FEX/Wine 需数小时重型工具链），因此下载到磁盘的 Windows 游戏文件是真实的，但点击「开始游戏」仍进入模拟运行界面（挂载点已就绪，见 `docs/INTEGRATION.md`）。下载期间请保持前台（iOS 会挂起后台网络）。
 
 ## 目标体验
 
 - **开机即掌机模式**：首次进入引导（JIT / Increased Memory Limit 自检 → Steam 登录并同步库存 → Home），之后直接进入 Home。
-- **Steam 账号**：填写 SteamID64 + Steam Web API Key 即可登录，实时拉取账号昵称与库存游戏（封面/时长/最近游玩）；设置页可重新同步或退出登录；凭据仅存本机。
+- **Steam 账号**：推荐 **账号密码 + Steam Guard** 登录（官方 `SteamCredentialAuth` → Keychain refresh token → CM 会话），可同步私密库存并直接下载 depot 游戏；同时保留 SteamID64 + Web API Key 只读方式作为备选。
 - **界面结构**：Home（最近游玩/全部游戏）、Library（封面网格、筛选、搜索、兼容徽章、云状态角标）、Game 页（开始/安装、每游戏图形配置）、Downloads（真实下载队列：进度/字节/重试/移除）、Settings，以及左侧 Steam 菜单、右侧 Quick Access（…）、游戏内覆盖层与电源菜单。
 - **手柄**：GameController 框架，支持 Xbox / DualSense / Switch Pro / MFi，热插拔、Xbox/PS 按键提示自适应，2D 空间焦点导航、焦点记忆、LT/RT 翻页、方向键/左摇杆长按连发；游戏内走 XInput，Guide 单击打开 Steam 菜单、双击 Quick Access、长按电源菜单（手柄震动触觉待接入）。
 - **触屏**：所有界面可直接点击、手势滚动、中文输入；游戏内虚拟按键（合并为玩家 1）、可拖动悬浮按钮、游戏内快捷面板。
@@ -23,6 +27,7 @@ Sources/ARdeckCore/           焦点引擎 FocusEngine、输入仲裁 InputArbit
                               云存档计划 CloudPlanner、PendingSyncQueue 持久化、兼容目录解析、端口协议、
                               Steam Web API 客户端 SteamWebAPI、下载队列 DownloadQueue
 Tests/ARdeckCoreTests/        49 个单元测试（swift test 可运行）
+Vendor/SwiftSteam/            内嵌的 Madeira SwiftSteam（CM 协议、Steam Guard 登录、PICS 库、depot 下载与解密）
 App/ARdeck/                   SwiftUI iOS 应用（Shell 界面、手柄桥 GameController、环境自检、MadeiraBridge 适配点、AppIcon 资产目录）
 project.yml                   XcodeGen 工程描述（生成 ARdeck.xcodeproj）
 docs/                         架构说明、Madeira 集成映射表、操作与键位规范

@@ -40,7 +40,7 @@ public enum DepotDownloadError: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .runtimeUnavailable:
-            "当前独立 Shell 未内嵌 Steam 下载引擎（depot 下载需要 Madeira 运行时的 Steam CM 会话）"
+            "未建立 Steam CM 会话：请先用账号密码 + Steam Guard 登录 Steam"
         case .contentUnavailable(let reason):
             "游戏内容不可用：\(reason)"
         }

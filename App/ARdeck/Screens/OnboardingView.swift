@@ -8,6 +8,10 @@ struct OnboardingView: View {
     @State private var snapshot: EnvironmentSnapshot?
     @State private var steamID = ""
     @State private var apiKey = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var guardCode = ""
+    @State private var showAPIKeyFallback = false
 
     var body: some View {
         ScrollView {
@@ -76,6 +80,62 @@ struct OnboardingView: View {
                         .foregroundStyle(ShellTheme.green)
                 }
             }
+            Text("账号密码登录（官方 IAuthenticationService，拿到可下载游戏的 CM 会话）")
+                .font(.caption.bold())
+                .foregroundStyle(ShellTheme.textSecondary)
+            TextField("Steam 账号名", text: $username)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            SecureField("Steam 密码", text: $password)
+                .textFieldStyle(.roundedBorder)
+            if let prompt = model.steamGuardPrompt {
+                Text(prompt.codeType != nil ? "Steam Guard（验证码\(prompt.hint.isEmpty ? "" : " · 发送至 \(prompt.hint)")）" : "请在 Steam 手机 App 或邮箱中批准登录，然后点击下方按钮")
+                    .font(.caption)
+                    .foregroundStyle(ShellTheme.amber)
+                TextField("Steam Guard 验证码（手机批准可留空）", text: $guardCode)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                Button {
+                    model.noteTouch()
+                    Task { await model.submitSteamGuard(code: guardCode) }
+                } label: {
+                    Text(model.isSigningIn ? "正在验证…" : "提交 Steam Guard 并完成登录")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(ShellTheme.green))
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isSigningIn)
+            } else {
+                Button {
+                    model.noteTouch()
+                    Task { await model.signInWithSteamAccount(username: username, password: password) }
+                } label: {
+                    HStack(spacing: 8) {
+                        if model.isSigningIn { ProgressView().tint(.black) }
+                        Text(model.isSigningIn ? "正在连接 Steam…" : "账号密码登录 Steam（可下载游戏）")
+                            .font(.subheadline.bold())
+                    }
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(ShellTheme.accent))
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isSigningIn)
+            }
+
+            Divider().background(ShellTheme.textSecondary)
+            Button(showAPIKeyFallback ? "收起 Web API Key 只读方式" : "改用 SteamID64 + Web API Key（仅同步列表）") {
+                showAPIKeyFallback.toggle()
+            }
+            .font(.caption)
+            .foregroundStyle(ShellTheme.textSecondary)
+            if showAPIKeyFallback {
             TextField("SteamID64（17 位数字，例如 7656119…）", text: $steamID)
                 .textFieldStyle(.roundedBorder)
                 .keyboardType(.numberPad)
@@ -113,9 +173,10 @@ struct OnboardingView: View {
                     .font(.caption)
                     .foregroundStyle(ShellTheme.green)
             } else {
-                Text("Web API Key 获取：https://steamcommunity.com/dev/apikey （Key 只保存在本机，不会上传）。账号密码 + Steam Guard 登录由 Madeira SwiftSteam 在集成构建中提供；纯手柄输入请使用手柄网格键盘。")
+                Text("推荐账号密码 + Steam Guard：登录后走 Steam CM 加密会话（wss://）拉取许可证库存并从 Steam CDN 下载 depot 到本机 steamapps 目录，库存设私密也可同步。Key 方式仅用于只读列表。")
                     .font(.caption)
                     .foregroundStyle(ShellTheme.textSecondary)
+            }
             }
         }
         .padding(18)
