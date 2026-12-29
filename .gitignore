@@ -1,0 +1,12 @@
+.DS_Store
+.build/
+.build-check/
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+.swiftpm/
+ARdeck.xcodeproj/
+App/ARdeck/Info.plist
