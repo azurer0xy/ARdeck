@@ -37,11 +37,13 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Install XcodeGen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Install XcodeGen (official prebuilt zip)
+        run: |
+          mkdir -p "$RUNNER_TEMP/xg"
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg"
+          echo "$RUNNER_TEMP/xg/xcodegen/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xg/xcodegen/bin/xcodegen" --version
 
       - name: Generate Xcode project
         run: xcodegen generate
