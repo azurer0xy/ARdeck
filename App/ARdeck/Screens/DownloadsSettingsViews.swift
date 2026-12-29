@@ -57,6 +57,9 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(ShellTheme.textSecondary)
             }
+            Section("系统适配") {
+                Text(OSAdaptation.statusSummary)
+            }
             Section("开源许可") {
                 Text("ARdeck 采用 GPL-3.0-or-later 开源。")
                 Text("运行时与 Steam 协议模块基于 Madeira（GPL-3.0-or-later + Madeira Converter Exception），兼容列表参考 Playport（GPL-3.0-or-later）。")

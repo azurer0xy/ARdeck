@@ -28,7 +28,7 @@ docs/                         架构说明、Madeira 集成映射表、操作与
 
 ## 下载 IPA（自签安装）
 
-发布页：**https://github.com/azurer0xy/ARdeck/releases** （最新版：`v0.1.0` 附带 `ARdeck-v0.1.0.ipa`）
+发布页：**https://github.com/azurer0xy/ARdeck/releases** （最新版：`v1.0.0` 附带 `ARdeck-v1.0.0.ipa`，单包同时适配 iOS 26 与 iOS 27）
 
 - 该 IPA 为真机 arm64 构建并做了 ad-hoc 签名，请用 SideStore / AltStore Classic / AltStore Impactor 使用你自己的 Apple ID **重签安装**（不要直接点开安装描述文件）。
 - 当前 IPA 是 ARdeck 掌机前端 Shell（含演示库与游戏内虚拟手柄演示）；如需在手机上直接对照运行 Wine 游戏，可同时安装上游官方运行时包：https://github.com/willfaust/Madeira/releases/download/v0.3.31/Madeira-0.3.31.ipa

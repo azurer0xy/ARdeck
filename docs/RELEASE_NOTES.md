@@ -1,14 +1,14 @@
-# ARdeck v0.1.0 — 掌机模式框架首个可安装构建
+# ARdeck v1.0.0 — 首个可用版本
 
 ## 安装包说明
 
-本 Release 附件 `ARdeck-v0.1.0.ipa` 是 **真机 arm64（iPhoneOS）构建** 的未上架自签包：
+本 Release 附件 `ARdeck-v1.0.0.ipa` 是 **真机 arm64（iPhoneOS）构建** 的未上架自签包：
 - 构建时用 `CODE_SIGNING_ALLOWED=NO` 编译，再对 `.app` 做了 **ad-hoc（`codesign -s -`）签名**，并写入 JIT / Increased Memory Limit / Extended Virtual Addressing 的 entitlements。
 - 安装时请用 **AltStore Classic / SideStore / AltStore Impactor / Xcode** 等侧载工具，用你的 Apple ID **重签后安装**（SideStore/AltStore 会自动替换证书签名）。
 
 ## 系统适配
 
-- 部署目标 iOS 26.0，适配 **iOS 26 与 iOS 27** 两个大版本（使用 Xcode 26 / iOS 26 SDK 编译）。
+- 部署目标 iOS 26.0，**单一通用 IPA** 同时适配 **iOS 26 与 iOS 27**（使用 Xcode 26 / iOS 26 SDK 编译），在软件内部根据运行系统版本自动切换适配参数，不为两个系统分开发布包体。
 
 ## 当前版本包含
 
