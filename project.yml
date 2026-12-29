@@ -27,7 +27,6 @@ targets:
       - path: Vendor/SwiftSteam
         excludes:
           - SteamSignInView.swift
-          - zstd_edu.c
       - path: Vendor/SwiftSteamCompat
     dependencies:
       - package: ARdeck
