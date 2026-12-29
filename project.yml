@@ -50,3 +50,9 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
+        LSApplicationQueriesSchemes:
+          - sidestore
+          - localdevvpn
+          - stikdebug
+          - madeira
+        NSLocalNetworkUsageDescription: "ARdeck 只连接本机 10.7.0.1，用来检查启用 JIT 所需的回环通道是否就绪。"

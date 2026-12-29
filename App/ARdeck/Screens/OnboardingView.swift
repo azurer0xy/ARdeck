@@ -59,6 +59,7 @@ struct OnboardingView: View {
             statusRow(title: "JIT 执行权限", ok: snapshot?.jitAllowed ?? false, detail: "未开启时请用 StikDebug / LiveContainer 附加调试器")
             statusRow(title: "Increased Memory Limit", ok: snapshot?.increasedMemoryLimit ?? false, detail: "免费 SideStore 账号可用 GetMoreRam 一次性修复")
             statusRow(title: "横屏锁定与全屏", ok: true, detail: "已自动隐藏 Home 横条与状态栏")
+            LoopbackStatusCard()   // LoopbackStatus.swift：Wi-Fi / 回环隧道 / 10.7.0.1，启用 JIT 时需要
             Text("外部手柄通过系统蓝牙配对后自动识别（Xbox / DualSense / Switch Pro / MFi）。")
                 .font(.caption)
                 .foregroundStyle(ShellTheme.textSecondary)

@@ -234,6 +234,10 @@ struct SettingsView: View {
                 settingsSection("系统适配") {
                     settingsRow(OSAdaptation.statusSummary)
                 }
+                settingsSection("JIT 回环连接（SideStore + WireGuard / LocalDevVPN）") {
+                    LoopbackStatusRows()   // LoopbackStatus.swift
+                    settingsRow("只在启用 JIT 的几秒内需要隧道；JIT 开启后即可关闭。Madeira 重启后需要重新启用 JIT。")
+                }
                 settingsSection("维护") {
                     let resetID = "action:resetOnboarding"
                     Button {
