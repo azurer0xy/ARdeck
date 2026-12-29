@@ -146,6 +146,7 @@ final class DeckShellModel: ObservableObject {
     /// Content container that should receive initial focus for the current screen.
     private var preferredContainer: String? {
         if overlay != nil { return nil }
+        if !isOnboarded { return "onboarding" }
         if path.last != nil { return "game-actions" }
         switch selectedTab {
         case .home: return "home-all"
