@@ -25,6 +25,41 @@ enum ShellOverlay: Equatable, Identifiable {
         case .cloudConflict: "cloudConflict"
         }
     }
+
+    /// Containers that belong to an overlay. Focus candidates in these
+    /// containers are only visible to the focus engine while that overlay is open.
+    static let overlayContainerNames: Set<String> = ["steam-menu", "quick-access", "power", "ingame-overlay", "conflict"]
+
+    var containerName: String {
+        switch self {
+        case .steamMenu: "steam-menu"
+        case .quickAccess: "quick-access"
+        case .power: "power"
+        case .inGame: "ingame-overlay"
+        case .cloudConflict: "conflict"
+        }
+    }
+}
+
+private struct PersistedPreferences: Codable {
+    var profiles: [String: GameLaunchProfile]
+    var showPerformanceHUD: Bool
+
+    init(profiles: [String: GameLaunchProfile] = [:], showPerformanceHUD: Bool = true) {
+        self.profiles = profiles
+        self.showPerformanceHUD = showPerformanceHUD
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        profiles = try container.decodeIfPresent([String: GameLaunchProfile].self, forKey: .profiles) ?? [:]
+        showPerformanceHUD = try container.decodeIfPresent(Bool.self, forKey: .showPerformanceHUD) ?? true
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case profiles
+        case showPerformanceHUD
+    }
 }
 
 @MainActor
@@ -51,6 +86,8 @@ final class DeckShellModel: ObservableObject {
     @Published private(set) var candidates: [FocusCandidate] = []
     @Published var controllerKind: ControllerKind = .xbox
     @Published var connectedControllerName: String?
+    @Published private(set) var pressedVirtualControls: Set<String> = []
+    private var rawCandidates: [FocusCandidate] = []
 
     // Session
     @Published private(set) var sessionMachine: SessionMachine
@@ -58,6 +95,8 @@ final class DeckShellModel: ObservableObject {
     private var environmentProbe: any EnvironmentProbing
     private var libraryProvider: any LibraryProviding
     private var runtimeHost: any RuntimeHosting
+    private static let preferencesKey = "ardeck.preferences.v1"
+    private static let pageHeight: Double = 420
 
     init(
         environmentProbe: any EnvironmentProbing = IOSEnvironmentProbe(),
@@ -73,6 +112,7 @@ final class DeckShellModel: ObservableObject {
         self.pendingFileURL = fileURL
         let queue = PendingSyncQueue.load(from: fileURL)
         self.sessionMachine = SessionMachine(state: GameSessionState(pendingQueue: queue))
+        loadPreferences()
         syncArbitratorContext()
     }
 
@@ -97,8 +137,79 @@ final class DeckShellModel: ObservableObject {
     func updateCandidates(_ new: [FocusCandidate]) {
         var unique: [String: FocusCandidate] = [:]
         for item in new { unique[item.id] = item }
-        candidates = Array(unique.values)
-        focusEngine.validate(candidates: candidates)
+        rawCandidates = Array(unique.values)
+        rebuildCandidates()
+    }
+
+    // MARK: - Focus scoping
+
+    /// Content container that should receive initial focus for the current screen.
+    private var preferredContainer: String? {
+        if overlay != nil { return nil }
+        if path.last != nil { return "game-actions" }
+        switch selectedTab {
+        case .home: return "home-all"
+        case .library: return "library-grid"
+        case .downloads: return "downloads-list"
+        case .settings: return "settings-list"
+        }
+    }
+
+    /// Modal isolation: while an overlay is open only its own candidates are
+    /// reachable; while closed, overlay candidates are hidden from the shell.
+    private func isCandidateInScope(_ container: String) -> Bool {
+        if let overlay {
+            return container == overlay.containerName
+        }
+        return !ShellOverlay.overlayContainerNames.contains(container)
+    }
+
+    private func rebuildCandidates() {
+        candidates = rawCandidates.filter { isCandidateInScope($0.container) }
+        focusEngine.validate(candidates: candidates, preferring: preferredContainer)
+    }
+
+    /// Called after programmatic navigation (tab switch, opening a game, going
+    /// back, returning from a session). Restores the remembered focus of the
+    /// screen's content container, and reveals the ring when the navigation was
+    /// gamepad-driven so the first confirm never lands on an invisible top bar.
+    private func resetFocusForNewScreen(showRing: Bool? = nil) {
+        focusEngine = FocusEngine(containerMemory: focusEngine.containerMemory)
+        rebuildCandidates()
+        if let container = preferredContainer {
+            focusEngine.restore(container: container, candidates: candidates)
+        }
+        let wantsRing = showRing ?? isGamepadDriven
+        if wantsRing { focusEngine.showRing() }
+    }
+
+    private var isGamepadDriven: Bool {
+        if case .touch = arbitrator.lastSource { return false }
+        return true
+    }
+
+    // MARK: - Preferences persistence
+
+    private func loadPreferences() {
+        guard let data = UserDefaults.standard.data(forKey: Self.preferencesKey),
+              let prefs = try? JSONDecoder().decode(PersistedPreferences.self, from: data) else { return }
+        launchProfiles = Dictionary(uniqueKeysWithValues: prefs.profiles.compactMap { key, value in
+            Int(key).map { ($0, value) }
+        })
+        showPerformanceHUD = prefs.showPerformanceHUD
+    }
+
+    private func savePreferences() {
+        let profiles = Dictionary(uniqueKeysWithValues: launchProfiles.map { (String($0.key), $0.value) })
+        let prefs = PersistedPreferences(profiles: profiles, showPerformanceHUD: showPerformanceHUD)
+        if let data = try? JSONEncoder().encode(prefs) {
+            UserDefaults.standard.set(data, forKey: Self.preferencesKey)
+        }
+    }
+
+    func togglePerformanceHUD() {
+        showPerformanceHUD.toggle()
+        savePreferences()
     }
 
     func isFocused(_ id: String) -> Bool {
@@ -124,6 +235,26 @@ final class DeckShellModel: ObservableObject {
         executeInputEffects([.shellAction(action)], candidates: candidates)
     }
 
+    /// Entry point for the on-screen virtual pad in `RunningGameView`.
+    /// Press and release are routed through the same arbitrator as physical
+    /// gamepad input so the overlay lock applies to touch controls too.
+    func virtualControl(_ controlID: String, pressed: Bool) {
+        var focus = focusEngine
+        let effects = arbitrator.handle(.virtualControl(controlID: controlID, isPressed: pressed), focus: &focus)
+        focusEngine = focus
+        for effect in effects {
+            guard case .routeTouchControlToGame(let id, let isPressed) = effect else { continue }
+            if isPressed {
+                pressedVirtualControls.insert(id)
+            } else {
+                pressedVirtualControls.remove(id)
+            }
+            // Integration hook: forward (id, isPressed) to
+            // Madeira `GamepadInput.shared.configureTouch(controls:acceptingInput:)`
+            // / `touch(owner:control:value:)` so touch merges into player 1.
+        }
+    }
+
     private func executeInputEffects(_ effects: [InputEffect], candidates: [FocusCandidate]) {
         for effect in effects {
             switch effect {
@@ -142,8 +273,10 @@ final class DeckShellModel: ObservableObject {
                     switchTab(by: -1)
                 case .nextTab:
                     switchTab(by: 1)
-                case .pageUp, .pageDown:
-                    break // Screens with long lists hook page scroll here
+                case .pageUp:
+                    moveFocusPage(.up)
+                case .pageDown:
+                    moveFocusPage(.down)
                 case .openSteamMenu:
                     openOverlay(overlay == .steamMenu ? nil : .steamMenu)
                 case .openQuickAccess:
@@ -158,7 +291,7 @@ final class DeckShellModel: ObservableObject {
                     }
                     syncArbitratorContext()
                 case .contextAction:
-                    break
+                    toggleFavoriteForFocused()
                 case .search:
                     isSearching = true
                 }
@@ -168,10 +301,26 @@ final class DeckShellModel: ObservableObject {
         }
     }
 
+    private func moveFocusPage(_ direction: Direction) {
+        var focus = focusEngine
+        let next = focus.movePage(direction, in: candidates, pageHeight: Self.pageHeight)
+        focusEngine = focus
+        if next != nil { UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.4) }
+    }
+
+    private func toggleFavoriteForFocused() {
+        guard let id = focusEngine.currentID, id.hasPrefix("game:"),
+              let appID = Int(String(id.dropFirst(5)).prefix(while: { $0.isNumber })),
+              let index = games.firstIndex(where: { $0.appID == appID }) else { return }
+        games[index].isFavorite.toggle()
+        banner = games[index].isFavorite ? "已加入收藏：\(games[index].title)" : "已取消收藏：\(games[index].title)"
+    }
+
     // MARK: - Navigation & focus activation
 
     func openOverlay(_ next: ShellOverlay?) {
         overlay = next
+        if next != nil { pressedVirtualControls.removeAll() }
         syncArbitratorContext()
     }
 
@@ -183,12 +332,13 @@ final class DeckShellModel: ObservableObject {
         } else {
             arbitrator.context = .shell(selectedTab)
         }
+        rebuildCandidates()
     }
 
     func selectTab(_ tab: TopTab) {
         selectedTab = tab
         path = []
-        focusEngine = FocusEngine()
+        resetFocusForNewScreen()
         syncArbitratorContext()
     }
 
@@ -203,12 +353,17 @@ final class DeckShellModel: ObservableObject {
     func goBack() {
         if isSearching { isSearching = false; return }
         if overlay != nil { overlay = nil; syncArbitratorContext(); return }
-        if !path.isEmpty { path.removeLast(); return }
+        if !path.isEmpty {
+            path.removeLast()
+            resetFocusForNewScreen()
+            syncArbitratorContext()
+            return
+        }
     }
 
     func openGame(_ game: GameItem) {
         path.append(.gameDetail(appID: game.appID))
-        focusEngine = FocusEngine()
+        resetFocusForNewScreen()
         syncArbitratorContext()
     }
 
@@ -221,7 +376,10 @@ final class DeckShellModel: ObservableObject {
         }
         if id.hasPrefix("game:") {
             let raw = String(id.dropFirst(5))
-            if let appID = Int(raw), let game = games.first(where: { $0.appID == appID }) {
+            // Cards may carry a view suffix (e.g. "413150@recent"); the app id
+            // is always the leading digits.
+            let digits = raw.prefix { $0.isNumber }
+            if let appID = Int(digits), let game = games.first(where: { $0.appID == appID }) {
                 openGame(game)
             }
             return
@@ -249,9 +407,9 @@ final class DeckShellModel: ObservableObject {
         case "exitToShell":
             sendSession(.saveAndExitRequested)
         case "relaunchRuntime":
-            focusEngine = FocusEngine()
             banner = "运行时已请求重载（集成构建将重启进程清理 Wine 状态）"
             overlay = nil
+            resetFocusForNewScreen(showRing: false)
             syncArbitratorContext()
         case "steamTabHome":
             openOverlay(nil); selectTab(.home)
@@ -264,9 +422,14 @@ final class DeckShellModel: ObservableObject {
         case "dismissBanner":
             banner = nil
         case "toggleHUD":
-            showPerformanceHUD.toggle()
+            togglePerformanceHUD()
         case "finishOnboarding":
             finishOnboarding()
+        case "resetOnboarding":
+            isOnboarded = false
+            UserDefaults.standard.set(false, forKey: "ardeck.onboarded")
+            overlay = nil
+            syncArbitratorContext()
         case "conflict-local":
             resolveConflict(.useLocal)
         case "conflict-cloud":
@@ -298,6 +461,9 @@ final class DeckShellModel: ObservableObject {
     // MARK: - Session orchestration
 
     func startGame(_ game: GameItem) {
+        if let index = games.firstIndex(where: { $0.appID == game.appID }) {
+            games[index].lastPlayed = Date()
+        }
         sendSession(.startRequested(game))
     }
 
@@ -321,8 +487,15 @@ final class DeckShellModel: ObservableObject {
             case .pullCloud(let appID):
                 Task { [weak self] in
                     guard let self else { return }
-                    // MadeiraBridgeCloudSync: flush pending uploads -> pull remote (M0 hook).
-                    _ = appID
+                    // 1. Crash recovery: finish uploading anything left in the
+                    //    pending queue for this app before touching remote state.
+                    let pending = self.sessionMachine.state.pendingQueue.record(for: appID)?.paths.sorted() ?? []
+                    if !pending.isEmpty {
+                        self.sendSession(.pendingSyncFlushed(appID: appID, paths: pending))
+                    }
+                    // 2. MadeiraBridgeCloudSync: list remote files, build a
+                    //    CloudPlan. The standalone demo has no remote, so it
+                    //    always resolves without conflicts.
                     self.sendSession(.cloudPullCompleted(hasConflict: false))
                 }
             case .launchRuntime(let game):
@@ -333,8 +506,7 @@ final class DeckShellModel: ObservableObject {
                         try await self.runtimeHost.launch(appID: game.appID, profile: profile)
                         self.sendSession(.runtimeReady)
                     } catch {
-                        self.sendSession(.environmentChecked(jitAllowed: false, increasedMemoryLimit: false))
-                        self.banner = "启动失败：\(error.localizedDescription)"
+                        self.sendSession(.launchFailed(reason: error.localizedDescription))
                     }
                 }
             case .requestGracefulExit(let timeout):
@@ -368,6 +540,7 @@ final class DeckShellModel: ObservableObject {
             case .openShell:
                 overlay = nil
                 path.removeAll()
+                resetFocusForNewScreen(showRing: false)
                 syncArbitratorContext()
             }
         }
@@ -390,6 +563,7 @@ final class DeckShellModel: ObservableObject {
         var p = profile(for: appID)
         update(&p)
         launchProfiles[appID] = p
+        savePreferences()
     }
 }
 

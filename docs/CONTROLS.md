@@ -23,6 +23,6 @@ Shell 键位与映射（`buttonMenu` 作为 Guide/菜单键，`buttonOptions` �
 - Shell 所有卡片、按钮、筛选与菜单同时提供 `.focusTarget`（手柄焦点）和原生 `Button`（触摸直点）。
 - 手指触摸屏幕任意位置会触发 `model.noteTouch()` → 隐藏焦点环，但**不会抢走焦点位置**；下一次手柄输入原位置恢复。
 - 游戏内：
-  - 左侧虚拟十字键、右侧 ABXY 圆钮，带按压放大/描边视觉反馈；实际输入钩子见 `VirtualPadButton` 中标注的 `GamepadInput` 合并接口。
+  - 左侧虚拟十字键、右侧 ABXY 圆钮，带按压放大/描边视觉反馈；按下/松开经 `DeckShellModel.virtualControl` → `InputArbitrator(.virtualControl)` 路由，覆盖层打开时自动屏蔽；集成构建在钩子处转发到 Madeira `GamepadInput` 合并为玩家 1。
   - 右上角可拖动的悬浮按钮打开游戏内菜单（模拟点击外覆盖层选项）。
 - 文本输入：触摸下直接弹系统键盘（支持中文与 Steam Guard）；手柄独立输入时在 `OnboardingView` 接入网格键盘（Core 已具备焦点引擎，网格键盘就是一个标准 4×10 的 FocusCandidate 容器）。

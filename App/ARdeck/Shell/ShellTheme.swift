@@ -22,6 +22,15 @@ enum ShellTheme {
         case .unverified: textSecondary
         }
     }
+
+    static func cloudColor(_ state: CloudSyncState) -> Color {
+        switch state {
+        case .synced: green
+        case .pendingUpload, .syncing: accent
+        case .conflict, .failed: amber
+        case .unknown: textSecondary
+        }
+    }
 }
 
 struct FocusRingModifier: ViewModifier {
@@ -33,7 +42,7 @@ struct FocusRingModifier: ViewModifier {
             .scaleEffect(isFocused ? scale : 1.0)
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isFocused ? ShellTheme.accent : Color.clear, lineWidth: 3)
+                    .strokeBorder(isFocused ? ShellTheme.accent : Color.clear, lineWidth: OSAdaptation.focusRingInset + 1)
                     .shadow(color: isFocused ? ShellTheme.accent.opacity(0.5) : .clear, radius: 10)
             )
             .animation(.spring(response: 0.2, dampingFraction: 0.85), value: isFocused)

@@ -26,6 +26,9 @@ public enum InputEvent: Equatable, Sendable {
     case touchBegan(targetID: String?)
     case button(ShellButton, source: InputSource)
     case gamepadGameplayInput
+    /// On-screen virtual pad press/release. Routed to the runtime only while a
+    /// game is running without an overlay on top.
+    case virtualControl(controlID: String, isPressed: Bool)
 }
 
 public enum ShellAction: Equatable, Sendable {
@@ -91,6 +94,14 @@ public struct InputArbitrator: Equatable, Sendable {
             }
             return [.swallow]
 
+        case .virtualControl(let controlID, let isPressed):
+            lastSource = .touch
+            focus.noteTouch()
+            if case .inGame(let overlayOpen) = context, !overlayOpen {
+                return [.routeTouchControlToGame(controlID: controlID, isPressed: isPressed)]
+            }
+            return [.swallow]
+
         case .button(let button, let source):
             lastSource = source
             if case .inGame(let overlayOpen) = context {
@@ -141,8 +152,12 @@ public struct InputArbitrator: Equatable, Sendable {
     private func handleInGame(button: ShellButton, overlayOpen: Bool, focus: inout FocusEngine) -> [InputEffect] {
         if !overlayOpen {
             switch button {
-            case .guide, .guideDouble:
+            case .guide:
                 return [.shellAction(.toggleInGameOverlay)]
+            case .guideDouble:
+                return [.shellAction(.openQuickAccess)]
+            case .guideLong:
+                return [.shellAction(.openPowerMenu)]
             default:
                 // Gameplay buttons stay in the game; touch buttons are merged via TouchLayoutController.
                 return [.routeGamepadToGame]
@@ -156,6 +171,8 @@ public struct InputArbitrator: Equatable, Sendable {
         case .a: focus.showRing(); return [.shellAction(.confirm)]
         case .b, .guide, .start, .guideDouble: focus.showRing(); return [.shellAction(.toggleInGameOverlay)]
         default:
+            // Includes guideLong: long-press is ignored while an in-game overlay
+            // is already open so the power menu cannot be stacked on top of it.
             return [.swallow]
         }
     }

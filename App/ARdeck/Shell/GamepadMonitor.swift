@@ -10,8 +10,9 @@ final class GamepadMonitor: ObservableObject {
     weak var model: DeckShellModel?
 
     private var previousButtons: [ObjectIdentifier: Set<ShellButton>] = [:]
-    private var menuTasks: [Task<Void, Never>] = []
-    private var lastMenuTap: Date?
+    private var previousMenuDown: [ObjectIdentifier: Bool] = [:]
+    private var guideRecognizers: [ObjectIdentifier: GuideGestureRecognizer] = [:]
+    private var longPressTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var observers: [NSObjectProtocol] = []
 
     func start() {
@@ -31,34 +32,36 @@ final class GamepadMonitor: ObservableObject {
     func stop() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
-        menuTasks.forEach { $0.cancel() }
-        menuTasks.removeAll()
+        longPressTasks.values.forEach { $0.cancel() }
+        longPressTasks.removeAll()
+        guideRecognizers.removeAll()
+        previousMenuDown.removeAll()
+        previousButtons.removeAll()
     }
 
     private func attach(_ controller: GCController) {
-        controller.controllerPausedHandler = { [weak self] _ in
-            Task { @MainActor in self?.model?.openOverlay(.inGame) }
-        }
         guard let gamepad = controller.extendedGamepad else { return }
         let kind = ControllerKind.infer(vendorName: controller.vendorName)
         model?.controllerKind = kind
         model?.connectedControllerName = controller.vendorName
         let key = ObjectIdentifier(controller)
+        let vendorID = controller.vendorName ?? "pad"
         previousButtons[key] = []
+        previousMenuDown[key] = false
+        guideRecognizers[key] = GuideGestureRecognizer()
 
         gamepad.valueChangedHandler = { [weak self] pad, _ in
             let snapshot = Self.snapshot(from: pad)
+            let menuDown = pad.buttonMenu.isPressed
+            let now = Date().timeIntervalSinceReferenceDate
             Task { @MainActor in
                 guard let self else { return }
+                self.handleMenuState(menuDown: menuDown, key: key, vendorID: vendorID, now: now)
                 let old = self.previousButtons[key] ?? []
                 let newlyPressed = snapshot.subtracting(old)
                 self.previousButtons[key] = snapshot
                 for button in newlyPressed.sorted(by: { $0.rawValue < $1.rawValue }) {
-                    if button == .guide {
-                        self.handleMenuPress(vendorID: controller.vendorName ?? "pad")
-                    } else {
-                        self.model?.handleGamepadButton(button, vendorID: controller.vendorName ?? "pad")
-                    }
+                    self.model?.handleGamepadButton(button, vendorID: vendorID)
                 }
             }
         }
@@ -67,33 +70,60 @@ final class GamepadMonitor: ObservableObject {
     private func detach(_ controller: GCController) {
         let key = ObjectIdentifier(controller)
         previousButtons.removeValue(forKey: key)
+        previousMenuDown.removeValue(forKey: key)
+        guideRecognizers.removeValue(forKey: key)
+        longPressTasks[key]?.cancel()
+        longPressTasks.removeValue(forKey: key)
         if GCController.controllers().isEmpty {
             model?.connectedControllerName = nil
         }
     }
 
-    /// buttonMenu is the platform's menu/guide-equivalent button; debounced into
-    /// single tap (Steam menu), double tap (Quick Access) and long hold (Power).
-    private func handleMenuPress(vendorID: String) {
-        menuTasks.forEach { $0.cancel() }
-        menuTasks.removeAll()
-        let now = Date()
-        if let last = lastMenuTap, now.timeIntervalSince(last) < 0.32 {
-            lastMenuTap = nil
-            model?.handleGamepadButton(.guideDouble, vendorID: vendorID)
-            return
+    /// Forwards raw Guide press/release/hold into the pure `GuideGestureRecognizer`
+    /// and maps its gestures onto Shell buttons: tap = Steam menu, double tap =
+    /// Quick Access, long hold = Power menu. A short press only fires on release,
+    /// so a single tap can never chain into a long-press Power menu.
+    private func handleMenuState(menuDown: Bool, key: ObjectIdentifier, vendorID: String, now: Double) {
+        let wasDown = previousMenuDown[key] ?? false
+        guard menuDown != wasDown else { return }
+        previousMenuDown[key] = menuDown
+        var recognizer = guideRecognizers[key] ?? GuideGestureRecognizer()
+
+        if menuDown {
+            let gestures = recognizer.press(at: now)
+            guideRecognizers[key] = recognizer
+            emit(gestures, vendorID: vendorID)
+            longPressTasks[key]?.cancel()
+            let threshold = recognizer.longPressThreshold
+            longPressTasks[key] = Task { [weak self] in
+                let nanos = UInt64(max(0, threshold) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: nanos)
+                guard !Task.isCancelled, let self else { return }
+                guard var current = self.guideRecognizers[key], current.isPressed else { return }
+                let fired = current.tick(at: Date().timeIntervalSinceReferenceDate)
+                self.guideRecognizers[key] = current
+                self.emit(fired, vendorID: vendorID)
+            }
+        } else {
+            let gestures = recognizer.release(at: now)
+            guideRecognizers[key] = recognizer
+            longPressTasks[key]?.cancel()
+            longPressTasks[key] = nil
+            emit(gestures, vendorID: vendorID)
         }
-        lastMenuTap = now
-        menuTasks.append(Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 320_000_000)
-            guard !Task.isCancelled else { return }
-            self?.model?.handleGamepadButton(.guide, vendorID: vendorID)
-        })
-        menuTasks.append(Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 650_000_000)
-            guard !Task.isCancelled else { return }
-            self?.model?.handleGamepadButton(.guideLong, vendorID: vendorID)
-        })
+    }
+
+    private func emit(_ gestures: [GuideGesture], vendorID: String) {
+        for gesture in gestures {
+            switch gesture {
+            case .tap:
+                model?.handleGamepadButton(.guide, vendorID: vendorID)
+            case .doubleTap:
+                model?.handleGamepadButton(.guideDouble, vendorID: vendorID)
+            case .longPress:
+                model?.handleGamepadButton(.guideLong, vendorID: vendorID)
+            }
+        }
     }
 
     nonisolated private static func snapshot(from pad: GCExtendedGamepad) -> Set<ShellButton> {
@@ -106,12 +136,13 @@ final class GamepadMonitor: ObservableObject {
         if pad.rightShoulder.isPressed { set.insert(.rb) }
         if pad.leftTrigger.value > 0.5 { set.insert(.lt) }
         if pad.rightTrigger.value > 0.5 { set.insert(.rt) }
-        if pad.buttonMenu.isPressed { set.insert(.guide) }
         if pad.buttonOptions?.isPressed == true { set.insert(.start) }
         if pad.dpad.up.isPressed || pad.leftThumbstick.yAxis.value > 0.65 { set.insert(.up) }
         if pad.dpad.down.isPressed || pad.leftThumbstick.yAxis.value < -0.65 { set.insert(.down) }
         if pad.dpad.left.isPressed || pad.leftThumbstick.xAxis.value < -0.65 { set.insert(.left) }
         if pad.dpad.right.isPressed || pad.leftThumbstick.xAxis.value > 0.65 { set.insert(.right) }
+        // buttonMenu (Guide) is intentionally excluded here: it is driven by the
+        // Guide recognizer above so press/release/hold timing is handled once.
         return set
     }
 }

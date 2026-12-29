@@ -57,9 +57,12 @@ struct GameCardView: View {
     let game: GameItem
     let container: String
     var compact: Bool = false
+    /// Distinguishes the same game shown in two places (e.g. Home "recent" row
+    /// vs. full grid) so focus ids stay unique.
+    var idSuffix: String = ""
 
     var body: some View {
-        let id = "game:\(game.appID)"
+        let id = "game:\(game.appID)\(idSuffix)"
         Button {
             model.noteTouch()
             model.openGame(game)
@@ -73,6 +76,15 @@ struct GameCardView: View {
                     .overlay(alignment: .bottomLeading) {
                         CompatibilityBadge(tier: game.compatibility)
                             .padding(6)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if game.cloudState != .unknown {
+                            Circle()
+                                .fill(ShellTheme.cloudColor(game.cloudState))
+                                .frame(width: 9, height: 9)
+                                .padding(6)
+                                .accessibilityLabel(game.cloudState.badgeText)
+                        }
                     }
                 Text(game.title)
                     .font(.system(size: 12, weight: .semibold))

@@ -106,30 +106,36 @@ struct RunningGameView: View {
 
     private var dpadCluster: some View {
         VStack(spacing: 6) {
-            VirtualPadButton(label: "▲", glyphColor: ShellTheme.textSecondary)
+            VirtualPadButton(controlID: "dpad-up", label: "▲", glyphColor: ShellTheme.textSecondary)
             HStack(spacing: 22) {
-                VirtualPadButton(label: "◀", glyphColor: ShellTheme.textSecondary)
-                VirtualPadButton(label: "▶", glyphColor: ShellTheme.textSecondary)
+                VirtualPadButton(controlID: "dpad-left", label: "◀", glyphColor: ShellTheme.textSecondary)
+                VirtualPadButton(controlID: "dpad-right", label: "▶", glyphColor: ShellTheme.textSecondary)
             }
-            VirtualPadButton(label: "▼", glyphColor: ShellTheme.textSecondary)
+            VirtualPadButton(controlID: "dpad-down", label: "▼", glyphColor: ShellTheme.textSecondary)
         }
     }
 
     private var abxyCluster: some View {
         VStack(spacing: 6) {
-            VirtualPadButton(label: "Y", glyphColor: ShellTheme.accent)
+            VirtualPadButton(controlID: "pad-y", label: "Y", glyphColor: ShellTheme.accent)
             HStack(spacing: 22) {
-                VirtualPadButton(label: "X", glyphColor: ShellTheme.accent)
-                VirtualPadButton(label: "B", glyphColor: ShellTheme.accent)
+                VirtualPadButton(controlID: "pad-x", label: "X", glyphColor: ShellTheme.accent)
+                VirtualPadButton(controlID: "pad-b", label: "B", glyphColor: ShellTheme.accent)
             }
-            VirtualPadButton(label: "A", glyphColor: ShellTheme.accent)
+            VirtualPadButton(controlID: "pad-a", label: "A", glyphColor: ShellTheme.accent)
         }
     }
 }
 
 private struct VirtualPadButton: View {
+    @EnvironmentObject var model: DeckShellModel
+    let controlID: String
     let label: String
     let glyphColor: Color
+
+    private var isModelPressed: Bool {
+        model.pressedVirtualControls.contains(controlID)
+    }
 
     var body: some View {
         Button {} label: {
@@ -139,23 +145,35 @@ private struct VirtualPadButton: View {
                 .frame(width: 48, height: 48)
                 .background(Circle().fill(Color.black.opacity(0.45)))
         }
-        .buttonStyle(PadButtonStyle())
+        .buttonStyle(PadButtonStyle(modelPressed: isModelPressed))
         .simultaneousGesture(
-            // Integration seam: route press/release into GamepadInput touch merge.
+            // Press/release go through DeckShellModel.virtualControl → InputArbitrator,
+            // which drops them while an overlay is open and otherwise routes them as
+            // touch controls merged into player 1.
             DragGesture(minimumDistance: 0)
-                .onChanged { _ in }
-                .onEnded { _ in }
+                .onChanged { _ in
+                    if !model.pressedVirtualControls.contains(controlID) {
+                        model.virtualControl(controlID, pressed: true)
+                    }
+                }
+                .onEnded { _ in
+                    model.virtualControl(controlID, pressed: false)
+                }
         )
+        .accessibilityIdentifier("virtual-control-\(controlID)")
     }
 }
 
 private struct PadButtonStyle: ButtonStyle {
+    var modelPressed: Bool = false
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 1.12 : 1.0)
+        let active = configuration.isPressed || modelPressed
+        return configuration.label
+            .scaleEffect(active ? 1.12 : 1.0)
             .overlay(
-                Circle().stroke(configuration.isPressed ? ShellTheme.accent : Color.white.opacity(0.35), lineWidth: 2)
+                Circle().stroke(active ? ShellTheme.accent : Color.white.opacity(0.35), lineWidth: 2)
             )
-            .opacity(configuration.isPressed ? 0.95 : 0.65)
+            .opacity(active ? 0.95 : 0.65)
     }
 }

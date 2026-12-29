@@ -48,8 +48,14 @@ public enum SessionEvent: Equatable, Sendable {
     case startRequested(GameItem)
     case environmentChecked(jitAllowed: Bool, increasedMemoryLimit: Bool)
     case cloudPullCompleted(hasConflict: Bool)
+    /// Cold-start recovery: previously pending uploads for this app were
+    /// acknowledged by the cloud layer before pulling remote changes.
+    case pendingSyncFlushed(appID: Int, paths: [String])
     case conflictResolved(ConflictResolutionChoice)
     case runtimeReady
+    /// The runtime host failed to launch the game. Must unlock the machine
+    /// instead of leaving it stuck in `.launching`.
+    case launchFailed(reason: String)
     case saveAndExitRequested
     case runtimeExited(changedPaths: [String], cleanly: Bool)
     case cloudSyncCompleted(uploadedPaths: [String])
@@ -107,6 +113,11 @@ public struct SessionMachine: Equatable, Sendable {
             state.phase = .pullingCloud
             return [.pullCloud(appID: game.appID)]
 
+        case .pendingSyncFlushed(let appID, let paths):
+            guard state.phase == .pullingCloud, !paths.isEmpty else { return [] }
+            state.pendingQueue.markSynced(appID: appID, paths: Set(paths))
+            return [.persistPendingQueue]
+
         case .cloudPullCompleted(let hasConflict):
             guard state.phase == .pullingCloud, let game = state.activeGame else { return [] }
             if hasConflict {
@@ -125,6 +136,11 @@ public struct SessionMachine: Equatable, Sendable {
             guard state.phase == .launching else { return [] }
             state.phase = .running
             return []
+
+        case .launchFailed(let reason):
+            guard state.phase == .launching else { return [] }
+            state.phase = .failed(reason)
+            return [.showError(reason)]
 
         case .saveAndExitRequested:
             guard state.phase == .running else { return [] }

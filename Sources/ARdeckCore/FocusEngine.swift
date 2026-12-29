@@ -92,15 +92,72 @@ public struct FocusEngine: Equatable, Sendable {
         isRingVisible = true
     }
 
-    public mutating func validate(candidates: [FocusCandidate]) {
+    /// Ensures `currentID` points at an enabled candidate. When the current
+    /// focus is missing (first entry, tab switch, filtered list change), focuses
+    /// the top-left candidate of `preferring` container first so paging never
+    /// lands on chrome such as the top bar before real content.
+    public mutating func validate(candidates: [FocusCandidate], preferring container: String? = nil) {
         if let currentID, candidates.contains(where: { $0.id == currentID && $0.isEnabled }) {
             return
         }
-        let first = candidates.filter(\.isEnabled).sorted {
-            ($0.rect.y, $0.rect.x) < ($1.rect.y, $1.rect.x)
-        }.first
-        currentID = first?.id
-        if let first { containerMemory[first.container] = first.id }
+        guard let first = firstCandidate(in: candidates, preferring: container) else {
+            currentID = nil
+            return
+        }
+        currentID = first.id
+        containerMemory[first.container] = first.id
+    }
+
+    /// Explicitly focuses the first enabled candidate of `container` (or the
+    /// whole list when nil) and optionally reveals the focus ring. Used after
+    /// gamepad-driven navigation so the ring appears immediately.
+    @discardableResult
+    public mutating func focusFirst(in candidates: [FocusCandidate], container: String? = nil, showRing: Bool = true) -> String? {
+        guard let first = firstCandidate(in: candidates, preferring: container) else { return currentID }
+        currentID = first.id
+        containerMemory[first.container] = first.id
+        if showRing { isRingVisible = true }
+        return currentID
+    }
+
+    private func firstCandidate(in candidates: [FocusCandidate], preferring container: String?) -> FocusCandidate? {
+        let enabled = candidates.filter(\.isEnabled)
+        let preferred = container.map { wanted in enabled.filter { $0.container == wanted } } ?? []
+        let pool = preferred.isEmpty ? enabled : preferred
+        return pool.sorted { ($0.rect.y, $0.rect.x) < ($1.rect.y, $1.rect.x) }.first
+    }
+
+    /// Moves focus roughly one page (about `pageHeight` points) up or down inside
+    /// the focused candidate's container, used by LT/RT. Falls back to a normal
+    /// directional move when there is no current focus.
+    @discardableResult
+    public mutating func movePage(_ direction: Direction, in candidates: [FocusCandidate], pageHeight: Double = 420) -> String? {
+        guard let currentID, let origin = candidates.first(where: { $0.id == currentID && $0.isEnabled }) else {
+            return move(direction, in: candidates)
+        }
+        let down = direction == .down
+        let targetY = origin.rect.midY + (down ? pageHeight : -pageHeight)
+        let pool = candidates.filter { candidate in
+            guard candidate.isEnabled, candidate.id != origin.id, candidate.container == origin.container else { return false }
+            return down ? candidate.rect.midY > origin.rect.midY + 1 : candidate.rect.midY < origin.rect.midY - 1
+        }
+        let best = pool.min { lhs, rhs in
+            pageScore(lhs, targetY: targetY, originX: origin.rect.midX) < pageScore(rhs, targetY: targetY, originX: origin.rect.midX)
+        }
+        guard let best else {
+            // Nothing further in this direction; keep the current focus so the
+            // ring never jumps to unrelated chrome.
+            isRingVisible = true
+            return self.currentID
+        }
+        self.currentID = best.id
+        isRingVisible = true
+        containerMemory[best.container] = best.id
+        return self.currentID
+    }
+
+    private func pageScore(_ candidate: FocusCandidate, targetY: Double, originX: Double) -> Double {
+        abs(candidate.rect.midY - targetY) + abs(candidate.rect.midX - originX) * 0.05
     }
 
     /// Spatial navigation. Scores strictly-in-direction enabled candidates by

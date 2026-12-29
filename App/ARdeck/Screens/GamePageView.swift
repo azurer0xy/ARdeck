@@ -50,7 +50,9 @@ struct GamePageView: View {
                         .focusRing(model.isFocused(playID))
                         .focusTarget(id: playID, container: "game-actions")
 
+                        let optionsID = "action:openSteamMenu"
                         Button {
+                            model.noteTouch()
                             model.openOverlay(.steamMenu)
                         } label: {
                             Text("选项")
@@ -60,6 +62,8 @@ struct GamePageView: View {
                                 .background(RoundedRectangle(cornerRadius: 12).fill(ShellTheme.navy))
                         }
                         .buttonStyle(.plain)
+                        .focusRing(model.isFocused(optionsID))
+                        .focusTarget(id: optionsID, container: "game-actions")
                     }
 
                     graphicsPanel(for: game)
@@ -80,6 +84,7 @@ struct GamePageView: View {
             HStack(spacing: 14) {
                 let backendID = "action:cycleBackend:\(appID)"
                 Button {
+                    model.noteTouch()
                     model.runAction("cycleBackend:\(appID)")
                 } label: {
                     Text("图形后端：\(profile.graphicsBackend.label)")
@@ -95,6 +100,7 @@ struct GamePageView: View {
 
                 let fpsID = "action:cycleFps:\(appID)"
                 Button {
+                    model.noteTouch()
                     model.runAction("cycleFps:\(appID)")
                 } label: {
                     Text("FPS 上限：\(profile.fpsCap)")

@@ -88,6 +88,51 @@ final class CloudAndSessionTests: XCTestCase {
         XCTAssertEqual(session.state.phase, .failed("JIT 未启用，请按引导附加调试器后再试"))
         XCTAssertEqual(effects, [.showError("JIT 未启用，请按引导附加调试器后再试")])
     }
+
+    func testLaunchFailureUnlocksStateMachineAndAllowsRetry() {
+        let game = GameItem(appID: 620, title: "Portal 2")
+        var session = SessionMachine()
+        _ = session.handle(.startRequested(game))
+        _ = session.handle(.environmentChecked(jitAllowed: true, increasedMemoryLimit: true))
+        _ = session.handle(.cloudPullCompleted(hasConflict: false))
+        XCTAssertEqual(session.state.phase, .launching)
+
+        let effects = session.handle(.launchFailed(reason: "Wine 初始化失败"))
+        XCTAssertEqual(session.state.phase, .failed("Wine 初始化失败"))
+        XCTAssertEqual(effects, [.showError("Wine 初始化失败")])
+
+        // A failed session must be restartable instead of staying stuck in .launching.
+        XCTAssertEqual(session.handle(.startRequested(game)), [.probeEnvironment])
+        XCTAssertEqual(session.state.phase, .checkingEnvironment)
+    }
+
+    func testLaunchFailedIgnoredOutsideLaunching() {
+        let game = GameItem(appID: 620, title: "Portal 2")
+        var session = SessionMachine()
+        _ = session.handle(.startRequested(game))
+        XCTAssertEqual(session.handle(.launchFailed(reason: "too early")), [])
+        XCTAssertEqual(session.state.phase, .checkingEnvironment)
+    }
+
+    func testPendingUploadsFlushedBeforePullingCloud() {
+        let game = GameItem(appID: 413150, title: "Stardew Valley")
+
+        // Simulate a previous crashed session leaving files in the pending queue.
+        var queue = PendingSyncQueue()
+        queue.markPending(appID: 413150, paths: ["saves/a.sav", "saves/b.sav"])
+        var session = SessionMachine(state: GameSessionState(pendingQueue: queue))
+        _ = session.handle(.startRequested(game))
+        _ = session.handle(.environmentChecked(jitAllowed: true, increasedMemoryLimit: true))
+        XCTAssertEqual(session.state.phase, .pullingCloud)
+
+        let flushEffects = session.handle(.pendingSyncFlushed(appID: 413150, paths: ["saves/a.sav"]))
+        XCTAssertEqual(flushEffects, [.persistPendingQueue])
+        XCTAssertEqual(session.pendingSyncAppIDs, [413150], "partially uploaded files must stay queued")
+        XCTAssertEqual(session.state.pendingQueue.record(for: 413150)?.paths, ["saves/b.sav"])
+
+        // The pull still completes and launches the game afterwards.
+        XCTAssertEqual(session.handle(.cloudPullCompleted(hasConflict: false)), [.launchRuntime(game)])
+    }
 }
 
 final class CompatibilityCatalogTests: XCTestCase {
